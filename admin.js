@@ -245,6 +245,10 @@ function loadQuoteEditor(quote) {
   $('#saveQuoteButton').textContent='Guardar cambios';$('#quoteTitle').textContent=`Ver / editar ${quote.quote_number}`;$('#quoteBuilder').scrollIntoView({behavior:'smooth',block:'start'});updateTotal();
 }
 
+function saleInventoryItems(sale) {
+  return (sale.items || []).flatMap((item) => [item, ...(item.subitems || [])]).filter((item) => item.inventoryItem);
+}
+
 function renderDashboards() {
   const chosen = (id) => $('#'+id).value || new Date().toISOString().slice(0,10);
   const range = (type,date) => { const d=new Date(`${date}T12:00:00`); let start=new Date(d),end=new Date(d); if(type==='month'){start.setDate(1);end=new Date(d.getFullYear(),d.getMonth()+1,0,12)} else if(type==='week'){const day=(d.getDay()+6)%7;start.setDate(d.getDate()-day);end=new Date(start);end.setDate(start.getDate()+6)} return [start.toISOString().slice(0,10),end.toISOString().slice(0,10)]; };
@@ -253,7 +257,7 @@ function renderDashboards() {
   if(!dated.length){events.innerHTML='<p class="empty-note">No hay eventos vendidos en este periodo.</p>';} else dated.sort((a,b)=>a.event_date.localeCompare(b.event_date)).forEach(s=>{const card=document.createElement('article');card.className='dashboard-card';const h=document.createElement('h3');h.textContent=s.event_name||'Evento';const p=document.createElement('p');p.textContent=`${formatDate(s.event_date)} · ${s.recipient_name} · ${s.phone||'Sin teléfono'} · ${s.sale_number}`;const b=document.createElement('button');b.type='button';b.className='admin-button admin-button-outline';b.textContent='Abrir documento';b.addEventListener('click',()=>openSalesDocument(s));card.append(h,p,b);events.append(card)});
   const occType=$('[data-period-for="occupancy"]').value,[os,oe]=range(occType,chosen('occupancyDate'));
   const relevant=salesRows.filter(s=>s.status==='active'&&s.reserved_from<=oe&&s.reserved_until>=os);
-  const groups=new Map(); for(const s of relevant) for(const item of s.items||[]) if(item.inventoryItem){const key=item.id;const g=groups.get(key)||{name:item.name,quantity:0,docs:[]};g.quantity+=Number(item.quantity)||0;g.docs.push({sale:s,item});groups.set(key,g)}
+  const groups=new Map(); for(const s of relevant) for(const item of saleInventoryItems(s)){const key=item.id;const g=groups.get(key)||{name:item.name,quantity:0,docs:[]};g.quantity+=Number(item.quantity)||0;g.docs.push({sale:s,item});groups.set(key,g)}
   const list=$('#occupancyList');list.replaceChildren();if(!groups.size){list.innerHTML='<p class="empty-note">No hay mobiliario ocupado en este periodo.</p>';return;}
   for(const group of groups.values()){const card=document.createElement('article');card.className='dashboard-card';const h=document.createElement('h3');h.textContent=`${group.name} · ${group.quantity} unidades`;const p=document.createElement('p');p.textContent=`Reservado entre ${formatDate(os)} y ${formatDate(oe)}`;card.append(h,p);for(const {sale,item} of group.docs){const b=document.createElement('button');b.type='button';b.className='occupancy-link';b.textContent=`${item.quantity} × ${sale.sale_number} · ${sale.event_name||'Evento'} · ${sale.recipient_name} (${formatDate(sale.reserved_from)}–${formatDate(sale.reserved_until)})`;b.addEventListener('click',()=>openSalesDocument(sale));card.append(b)}list.append(card)}
 }
@@ -367,8 +371,8 @@ async function updateRequestStatus(row, status) {
   }
 }
 
-function productOptions(selectedId = '') {
-  const options = [...products, ...eventOptions].map((item) => {
+function productOptions(selectedId = '', includeEvents = true) {
+  const options = [...products, ...(includeEvents ? eventOptions : [])].map((item) => {
     const option = document.createElement('option');
     option.value = item.id;
     option.textContent = `${item.name} · ${item.category}`;
@@ -444,6 +448,13 @@ function addQuoteLine(item = {}, { prepend = true, focus = true } = {}) {
   price.dataset.field = 'price';
   price.required = true;
   priceLabel.append(price);
+  const syncPriceLabel = () => {
+    const eventItem = select.value.startsWith('event-');
+    priceLabel.textContent = eventItem ? 'Valor base del evento (COP)' : 'Valor unitario (COP)';
+    price.placeholder = eventItem ? '0 si cotizas solo subítems' : 'Por definir';
+  };
+  select.addEventListener('change', syncPriceLabel);
+  syncPriceLabel();
 
   const noteLabel = document.createElement('label');
   noteLabel.className = 'line-comment';
@@ -456,13 +467,49 @@ function addQuoteLine(item = {}, { prepend = true, focus = true } = {}) {
   note.dataset.field = 'comment';
   noteLabel.append(note);
 
+  const eventSubitems = document.createElement('section');
+  eventSubitems.className = 'event-subitems';
+  eventSubitems.hidden = !String(item.id || '').startsWith('event-');
+  const subitemHeader = document.createElement('div');
+  subitemHeader.className = 'event-subitems-header';
+  const subitemTitle = document.createElement('strong');
+  subitemTitle.textContent = 'Complementos del evento';
+  const addSubitemButton = document.createElement('button');
+  addSubitemButton.type = 'button';
+  addSubitemButton.className = 'admin-button admin-button-outline add-subitem';
+  addSubitemButton.textContent = '+ Agregar subítem';
+  const subitemHint = document.createElement('span');
+  subitemHint.className = 'event-subitems-hint';
+  subitemHint.textContent = 'Escribe un servicio o selecciónalo del mobiliario. Su valor se sumará al evento.';
+  const subitemList = document.createElement('div');
+  subitemList.className = 'event-subitems-list';
+  subitemHeader.append(subitemTitle, addSubitemButton);
+  eventSubitems.append(subitemHeader, subitemHint, subitemList);
+  addSubitemButton.addEventListener('click', () => {
+    addQuoteSubitem(subitemList);
+    if (editingQuoteId) quoteIsDirty = true;
+    updateTotal();
+  });
+  (item.subitems || []).forEach((subitem) => addQuoteSubitem(subitemList, subitem));
+  const syncSubitemsAvailability = () => {
+    const enabled = select.value.startsWith('event-');
+    eventSubitems.hidden = !enabled;
+    row.classList.toggle('has-event-subitems', enabled);
+    subitemList.querySelectorAll('input,select').forEach((control) => { control.disabled = !enabled; });
+  };
+  select.addEventListener('change', () => {
+    syncSubitemsAvailability();
+  });
+  if (String(item.id || '').startsWith('event-')) row.classList.add('has-event-subitems');
+  else subitemList.querySelectorAll('input,select').forEach((control) => { control.disabled = true; });
+
   const remove = document.createElement('button');
   remove.type = 'button';
   remove.className = 'remove-line';
   remove.textContent = '×';
   remove.setAttribute('aria-label', 'Quitar este ítem');
   remove.addEventListener('click', () => { row.remove(); if(editingQuoteId)quoteIsDirty=true; updateTotal(); });
-  row.append(itemLabel, customNameLabel, quantityLabel, priceLabel, noteLabel, remove);
+  row.append(itemLabel, customNameLabel, quantityLabel, priceLabel, noteLabel, eventSubitems, remove);
   for (const control of row.querySelectorAll('input,select')) control.addEventListener('input', updateTotal);
   if (prepend) quoteLines.prepend(row);
   else quoteLines.append(row);
@@ -474,6 +521,65 @@ function addQuoteLine(item = {}, { prepend = true, focus = true } = {}) {
   return row;
 }
 
+function addQuoteSubitem(list, item = {}) {
+  const row = document.createElement('div');
+  row.className = 'quote-subitem';
+  const productLabel = document.createElement('label');
+  productLabel.textContent = 'Servicio / mobiliario';
+  const select = document.createElement('select');
+  select.dataset.subfield = 'product';
+  select.required = true;
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = 'Seleccionar del mobiliario';
+  select.append(placeholder, ...productOptions(item.id || '', false));
+  productLabel.append(select);
+
+  const manualLabel = document.createElement('label');
+  manualLabel.className = 'subitem-manual-name';
+  manualLabel.textContent = 'Nombre del servicio fuera del inventario';
+  manualLabel.hidden = true;
+  const manualName = document.createElement('input');
+  manualName.type = 'text'; manualName.maxLength = 180;
+  manualName.placeholder = 'Ej. Decoración de techo, luces básicas';
+  manualName.dataset.subfield = 'manualName'; manualName.disabled = true;
+  manualLabel.append(manualName);
+
+  const quantityLabel = document.createElement('label');
+  quantityLabel.textContent = 'Cantidad';
+  const quantity = document.createElement('input');
+  quantity.type = 'number'; quantity.min = '1'; quantity.step = '1';
+  quantity.value = String(item.quantity || 1); quantity.required = true;
+  quantity.dataset.subfield = 'quantity'; quantityLabel.append(quantity);
+
+  const priceLabel = document.createElement('label');
+  priceLabel.textContent = 'Valor unitario (COP)';
+  const price = document.createElement('input');
+  price.type = 'number'; price.min = '0'; price.step = '1000';
+  price.value = item.unitPrice === undefined ? '' : String(item.unitPrice);
+  price.placeholder = 'Por definir'; price.required = true; price.dataset.subfield = 'price';
+  priceLabel.append(price);
+
+  const remove = document.createElement('button');
+  remove.type = 'button'; remove.className = 'remove-subitem'; remove.textContent = 'Quitar';
+  remove.addEventListener('click', () => { row.remove(); if (editingQuoteId) quoteIsDirty = true; updateTotal(); });
+  select.addEventListener('change', () => {
+    const manual = select.value === 'outside-inventory';
+    row.classList.toggle('has-manual-subitem', manual);
+    manualLabel.hidden = !manual; manualName.disabled = !manual; manualName.required = manual;
+    if (manual) manualName.focus(); else manualName.value = '';
+    updateTotal();
+  });
+  if (item.id === 'outside-inventory') {
+    select.value = 'outside-inventory'; row.classList.add('has-manual-subitem');
+    manualLabel.hidden = false; manualName.disabled = false; manualName.required = true; manualName.value = item.name || '';
+  } else if (item.id) select.value = item.id;
+  row.append(productLabel, manualLabel, quantityLabel, priceLabel, remove);
+  row.querySelectorAll('input,select').forEach((control) => control.addEventListener('input', updateTotal));
+  list.append(row);
+  return row;
+}
+
 function selectedCatalogItem(select) {
   return [...products, ...eventOptions].find((item) => item.id === select.value);
 }
@@ -482,6 +588,9 @@ function updateTotal() {
   let subtotal = 0;
   for (const line of quoteLines.querySelectorAll('.quote-line')) {
     subtotal += Math.max(0, Number($('[data-field="quantity"]', line).value) || 0) * Math.max(0, Number($('[data-field="price"]', line).value) || 0);
+    for (const subitem of line.querySelectorAll('.quote-subitem')) {
+      subtotal += Math.max(0, Number($('[data-subfield="quantity"]', subitem).value) || 0) * Math.max(0, Number($('[data-subfield="price"]', subitem).value) || 0);
+    }
   }
   const discount = Math.round(subtotal * (Number(quoteBuilder.elements.discountPercent.value) || 0) / 100);
   const taxable = Math.max(0, subtotal - discount);
@@ -546,6 +655,16 @@ quoteBuilder.addEventListener('submit', async (event) => {
   event.preventDefault();
   const items = [...quoteLines.querySelectorAll('.quote-line')].map((line) => {
     const select = $('[data-field="product"]', line);
+    const subitems = select.value.startsWith('event-') ? [...line.querySelectorAll('.quote-subitem')].map((subitem) => {
+      const childSelect = $('[data-subfield="product"]', subitem);
+      if (childSelect.value === 'outside-inventory') {
+        const name = $('[data-subfield="manualName"]', subitem).value.trim();
+        return name ? { id: 'outside-inventory', name, category: 'Servicio fuera del inventario', quantity: Number($('[data-subfield="quantity"]', subitem).value), unitPrice: Number($('[data-subfield="price"]', subitem).value), inventoryItem: false } : null;
+      }
+      const child = products.find((product) => product.id === childSelect.value);
+      return child ? { id: child.id, name: child.name, category: child.category, quantity: Number($('[data-subfield="quantity"]', subitem).value), unitPrice: Number($('[data-subfield="price"]', subitem).value), inventoryItem: true } : null;
+    }) : [];
+    if (subitems.some((subitem) => !subitem)) return null;
     if (select.value === 'outside-inventory') {
       const name = $('[data-field="customName"]', line).value.trim();
       return name ? {
@@ -555,7 +674,8 @@ quoteBuilder.addEventListener('submit', async (event) => {
         quantity: Number($('[data-field="quantity"]', line).value),
         unitPrice: Number($('[data-field="price"]', line).value),
         comment: $('[data-field="comment"]', line).value,
-        inventoryItem: false
+        inventoryItem: false,
+        subitems: []
       } : null;
     }
     const item = selectedCatalogItem(select);
@@ -566,7 +686,8 @@ quoteBuilder.addEventListener('submit', async (event) => {
       quantity: Number($('[data-field="quantity"]', line).value),
       unitPrice: Number($('[data-field="price"]', line).value),
       comment: $('[data-field="comment"]', line).value,
-      inventoryItem: products.some((product) => product.id === item.id)
+      inventoryItem: products.some((product) => product.id === item.id),
+      subitems
     } : null;
   }).filter(Boolean);
   if (items.length !== quoteLines.querySelectorAll('.quote-line').length || !items.length) {
@@ -646,7 +767,7 @@ function renderPrintDocument(quote, isSale = false) {
   const issued = new Date(`${(quote.created_at || new Date().toISOString()).slice(0, 10)}T12:00:00`);
   issued.setDate(issued.getDate() + validityDays);
   $('#printValidUntil').textContent = isSale ? 'No aplica' : formatDate(issued.toISOString().slice(0, 10));
-  const computedSubtotal = (quote.items || []).reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0);
+  const computedSubtotal = (quote.items || []).reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0) + (item.subitems || []).reduce((childSum, child) => childSum + (Number(child.quantity) || 0) * (Number(child.unitPrice) || 0), 0), 0);
   const subtotal = Number(quote.subtotal) || computedSubtotal;
   $('#printSubtotal').textContent = money.format(subtotal);
   $('#printDiscountPercent').textContent = String(Number(quote.discount_percent) || 0);
@@ -690,12 +811,23 @@ function renderPrintDocument(quote, isSale = false) {
   $('.print-bottom-grid').classList.toggle('no-comments',!quote.comments);
   const tbody = $('#printItems');
   tbody.replaceChildren();
+  const printableItems = [];
   for (const [index, item] of (quote.items || []).entries()) {
+    printableItems.push({ item, number: String(index + 1), parent: null });
+    for (const [childIndex, child] of (item.subitems || []).entries()) printableItems.push({ item: child, number: `${index + 1}.${childIndex + 1}`, parent: item });
+  }
+  for (const { item, number: itemNumber, parent } of printableItems) {
     const tr = document.createElement('tr');
-    const number = document.createElement('td'); number.textContent = String(index + 1);
+    if (parent) tr.className = 'print-subitem-row';
+    const number = document.createElement('td'); number.textContent = itemNumber;
     const description = document.createElement('td');
-    description.className = 'line-description';
+    description.className = parent ? 'line-description print-subitem-description' : 'line-description';
     description.textContent = `${item.name}${item.category ? ` · ${item.category}` : ''}`;
+    if (parent) {
+      const parentLabel = document.createElement('small');
+      parentLabel.textContent = `Complemento de ${parent.name}`;
+      description.append(parentLabel);
+    }
     if (item.comment) {
       const small = document.createElement('small');
       small.textContent = item.comment;
