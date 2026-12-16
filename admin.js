@@ -388,7 +388,7 @@ async function startSalesDocumentEdit(sale){
     $('#managementDashboard').hidden=tab!=='management';$('#packagesDashboard').hidden=tab!=='packages';$('#eventsDashboard').hidden=true;$('#occupancyDashboard').hidden=true;$('#paymentsDashboard').hidden=true;
     if(tab==='packages')await openPackageSalesEditor(sale);else loadSalesDocumentEditor(sale);
     feedback($('#pageFeedback'),`Edición abierta: ${sale.sale_number}. Cambia los datos y guarda los cambios.`);
-  }catch(error){feedback($('#pageFeedback'),`No se pudo abrir el editor: ${error.message||error}`,true)}
+  }catch(error){console.error('[admin] No se pudo abrir editor de venta',error);const location=error?.stack?.split('\n')[1]?.trim();feedback($('#pageFeedback'),`No se pudo abrir el editor: ${error.message||error}${location?` · ${location}`:''}`,true)}
 }
 
 function createSaleEditButton(sale,label='Editar documento'){
@@ -714,15 +714,17 @@ function selectedCatalogItem(select) {
 function updateTotal() {
   let subtotal = 0;
   for (const line of quoteLines.querySelectorAll('.quote-line')) {
-    subtotal += Math.max(0, Number($('[data-field="quantity"]', line).value) || 0) * Math.max(0, Number($('[data-field="price"]', line).value) || 0);
+    const quantityField=$('[data-field="quantity"]',line),priceField=$('[data-field="price"]',line);
+    subtotal += Math.max(0, Number(quantityField?.value) || 0) * Math.max(0, Number(priceField?.value) || 0);
     for (const subitem of line.querySelectorAll('.quote-subitem')) {
-      subtotal += Math.max(0, Number($('[data-subfield="quantity"]', subitem).value) || 0) * Math.max(0, Number($('[data-subfield="price"]', subitem).value) || 0);
+      const childQuantity=$('[data-subfield="quantity"]',subitem),childPrice=$('[data-subfield="price"]',subitem);
+      subtotal += Math.max(0, Number(childQuantity?.value) || 0) * Math.max(0, Number(childPrice?.value) || 0);
     }
   }
-  const discount = Math.round(subtotal * (Number(quoteBuilder.elements.discountPercent.value) || 0) / 100);
+  const discount = Math.round(subtotal * (Number(quoteBuilder.elements.namedItem('discountPercent')?.value) || 0) / 100);
   const taxable = Math.max(0, subtotal - discount);
   const taxRates = { iva_5: 5, iva_19: 19, consumo_8: 8 };
-  const taxPercent = quoteBuilder.elements.includeTaxes.checked ? (taxRates[quoteBuilder.elements.taxType.value] || 0) : 0;
+  const taxPercent = quoteBuilder.elements.namedItem('includeTaxes')?.checked ? (taxRates[quoteBuilder.elements.namedItem('taxType')?.value] || 0) : 0;
   const taxAmount = Math.round(taxable * taxPercent / 100);
   $('#quoteTotal').textContent = money.format(taxable + taxAmount);
 }
