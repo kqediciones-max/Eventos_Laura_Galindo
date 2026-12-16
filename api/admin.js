@@ -13,6 +13,7 @@ function normalizeQuote(body, admin) {
   };
   const tax = taxType ? taxOptions[taxType] : null;
   const validityDays = Number(body?.validityDays ?? 30);
+  const depositPercent = Number(String(body?.deposit ?? '').replace('%', '').trim());
   if (!recipientName || items.length < 1 || items.length > 80) return null;
 
   if (items.some((item) => item?.subitems !== undefined && !Array.isArray(item.subitems))) return null;
@@ -34,7 +35,7 @@ function normalizeQuote(body, admin) {
       quantity,
       unitPrice,
       comment: safeText(item?.comment, 500),
-      ...(item?.chargeMode === 'per_person' || item?.chargeMode === 'total' ? { chargeMode: item.chargeMode } : {}),
+      ...(item?.chargeMode === 'per_person' || item?.chargeMode === 'per_product' || item?.chargeMode === 'total' ? { chargeMode: item.chargeMode } : {}),
       ...(item?.package && typeof item.package === 'object' ? { package: {
         kind: safeText(item.package.kind, 40),
         eventType: safeText(item.package.eventType, 80),
@@ -47,7 +48,7 @@ function normalizeQuote(body, admin) {
   if (normalizedItems.some((item) => !item.id || !item.name || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > (item.package?.kind === 'event-package' && item.chargeMode === 'per_person' ? 9999 : 999) || !Number.isFinite(item.unitPrice) || item.unitPrice < 0 || item.unitPrice > 1_000_000_000 || (item.subitems.length && !item.id.startsWith('event-')) || item.subitems.length > 80 || item.subitems.some((subitem) => !subitem.id || !subitem.name || !Number.isInteger(subitem.quantity) || subitem.quantity < 1 || subitem.quantity > 999 || !Number.isFinite(subitem.unitPrice) || subitem.unitPrice < 0 || subitem.unitPrice > 1_000_000_000))) return null;
   if (normalizedItems.reduce((count, item) => count + item.subitems.length, 0) > 200) return null;
   const subtotal = normalizedItems.reduce((sum, item) => sum + item.quantity * item.unitPrice + item.subitems.reduce((subitemSum, subitem) => subitemSum + subitem.quantity * subitem.unitPrice, 0), 0);
-  if (!Number.isFinite(discountPercent) || discountPercent < 0 || discountPercent > 100 || (taxType && !tax) || !Number.isInteger(validityDays) || validityDays < 1 || validityDays > 365) return null;
+  if (!Number.isFinite(discountPercent) || discountPercent < 0 || discountPercent > 100 || !Number.isFinite(depositPercent) || depositPercent < 50 || depositPercent > 100 || (taxType && !tax) || !Number.isInteger(validityDays) || validityDays < 1 || validityDays > 365) return null;
   const discountAmount = Math.round(subtotal * discountPercent / 100);
   const taxPercent = tax?.percent || 0;
   const taxAmount = Math.round((subtotal - discountAmount) * taxPercent / 100);
@@ -80,7 +81,7 @@ function normalizeQuote(body, admin) {
     p_tax_amount: taxAmount,
     p_total: Math.round(total),
     p_payment_method: safeText(body?.paymentMethod, 240),
-    p_deposit: safeText(body?.deposit, 240),
+    p_deposit: `${depositPercent}%`,
     p_created_by: admin.name
   };
 }

@@ -24,6 +24,7 @@ let packageCurrentQuote = null;
 function isPackageRecord(row) { return Boolean(row?.items?.some(item => item?.package?.kind === 'event-package')); }
 function requestPackageType(row) { const id=(row?.items||[]).find(item=>['event-bodas','event-quince','event-sociales','event-corporativos'].includes(item.id))?.id; return id || ''; }
 function eventTypeName(id) { return ({'event-bodas':'Boda','event-quince':'Quince años','event-sociales':'Eventos sociales','event-corporativos':'Eventos corporativos'})[id] || ''; }
+function depositPercent(value) { const parsed=Number(String(value??'').replace('%','').trim());return Number.isFinite(parsed)&&parsed>=50&&parsed<=100?parsed:50; }
 
 function feedback(target, message, isError = false) {
   target.textContent = message;
@@ -238,6 +239,7 @@ function copyQuote(quote) {
     const map={recipientName:'recipient_name',customerDocument:'customer_document',phone:'phone',email:'email',eventName:'event_name',eventDate:'event_date',city:'city',validityDays:'validity_days',comments:'comments',discountPercent:'discount_percent',paymentMethod:'payment_method',deposit:'deposit'};
     quoteBuilder.elements[key].value = quote[map[key]] ?? '';
   }
+  quoteBuilder.elements.deposit.value=depositPercent(quote.deposit);
   if (quote.tax_type) { quoteBuilder.elements.includeTaxes.checked=true; $('#taxTypeField').hidden=false; quoteBuilder.elements.taxType.disabled=false; quoteBuilder.elements.taxType.value=quote.tax_type; }
   quoteLines.replaceChildren(); (quote.items||[]).forEach((item)=>addQuoteLine(item,{prepend:false,focus:false})); if (!quote.items?.length) addQuoteLine({},{prepend:false,focus:false});
   $('#quoteTitle').textContent=`Copiar ${quote.quote_number}`; $('#quoteBuilder').scrollIntoView({behavior:'smooth',block:'start'}); updateTotal();
@@ -249,6 +251,7 @@ function loadQuoteEditor(quote) {
   editingQuoteId=quote.id;
   quoteIsDirty=false;
   for(const [field,key] of [['recipientName','recipient_name'],['customerDocument','customer_document'],['phone','phone'],['email','email'],['eventName','event_name'],['eventDate','event_date'],['city','city'],['validityDays','validity_days'],['comments','comments'],['discountPercent','discount_percent'],['paymentMethod','payment_method'],['deposit','deposit']]) quoteBuilder.elements[field].value=quote[key]??'';
+  quoteBuilder.elements.deposit.value=depositPercent(quote.deposit);
   if(quote.tax_type){quoteBuilder.elements.includeTaxes.checked=true;$('#taxTypeField').hidden=false;quoteBuilder.elements.taxType.disabled=false;quoteBuilder.elements.taxType.value=quote.tax_type;}
   quoteLines.replaceChildren();(quote.items||[]).forEach(item=>addQuoteLine(item,{prepend:false,focus:false}));if(!quote.items?.length)addQuoteLine({},{prepend:false,focus:false});
   lastSavedQuote=quote;$('#quoteActions').hidden=false;$('#sendWhatsAppButton').hidden=!quote.phone;$('#generateSaleButton').hidden=false;$('#quoteActionNote').textContent='Revisa o edita la información. Guarda los cambios antes de generar el documento de venta.';
@@ -347,6 +350,7 @@ function startSaleFromQuote(quote){
   if(!window.confirm('Al generar el documento de venta quedará asociado a esta cotización y ya no podrás editarla ni eliminarla. El documento solo podrá anularse; para corregirlo tendrás que iniciar una nueva cotización desde cero. ¿Deseas continuar?'))return;
   pendingSaleQuoteId=quote.id;resetQuoteBuilder();pendingSaleQuoteId=quote.id;
   for(const [field,key] of [['recipientName','recipient_name'],['customerDocument','customer_document'],['phone','phone'],['email','email'],['eventName','event_name'],['eventDate','event_date'],['city','city'],['validityDays','validity_days'],['comments','comments'],['discountPercent','discount_percent'],['paymentMethod','payment_method'],['deposit','deposit']]) quoteBuilder.elements[field].value=quote[key]??'';
+  quoteBuilder.elements.deposit.value=depositPercent(quote.deposit);
   if(quote.tax_type){quoteBuilder.elements.includeTaxes.checked=true;$('#taxTypeField').hidden=false;quoteBuilder.elements.taxType.disabled=false;quoteBuilder.elements.taxType.value=quote.tax_type;}
   quoteLines.replaceChildren();(quote.items||[]).forEach(item=>addQuoteLine(item,{prepend:false,focus:false}));
   const eventDate=quote.event_date||new Date().toISOString().slice(0,10);quoteBuilder.elements.reservedFrom.value=eventDate;quoteBuilder.elements.reservedUntil.value=eventDate;
@@ -381,23 +385,24 @@ function renderPackages() {
   const nameList=$('#packageClientNames'),docList=$('#packageClientDocuments');nameList.replaceChildren();docList.replaceChildren();for(const row of clients.values()){for(const [list,value] of [[nameList,row.recipient_name],[docList,row.customer_document]])if(value){const option=document.createElement('option');option.value=value;list.append(option)}}
 }
 
-function addPackageLine(item={}){
+function addPackageLine(item={}, {prepend=true}={}){
   const row=document.createElement('div');row.className='package-line';
   const serviceLabel=document.createElement('label');serviceLabel.textContent='Servicio';const service=document.createElement('select');service.required=true;service.dataset.packageField='service';service.append(new Option('Seleccionar servicio',''));for(const name of packageServices){const option=new Option(name,`package-${name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-')}`);if(name==='Vestido de quinceañera'&&$('#packageForm').elements.packageEventType.value!=='event-quince')option.disabled=true;service.append(option)}service.value=item.id||'';serviceLabel.append(service);
-  const modeLabel=document.createElement('label');modeLabel.textContent='Forma de cobro';const mode=document.createElement('select');mode.dataset.packageField='mode';mode.append(new Option('Por persona','per_person'),new Option('Valor total','total'));mode.value=item.chargeMode||'per_person';modeLabel.append(mode);
+  const modeLabel=document.createElement('label');modeLabel.textContent='Forma de cobro';const mode=document.createElement('select');mode.dataset.packageField='mode';mode.append(new Option('Por persona','per_person'),new Option('Por producto','per_product'));mode.value=item.chargeMode==='per_product'||item.chargeMode==='total'?'per_product':'per_person';modeLabel.append(mode);
+  const quantityLabel=document.createElement('label');quantityLabel.className='package-product-quantity';quantityLabel.textContent='Cantidad de productos';quantityLabel.hidden=mode.value!=='per_product';const productQuantity=document.createElement('input');productQuantity.type='number';productQuantity.min='1';productQuantity.max='999';productQuantity.step='1';productQuantity.required=mode.value==='per_product';productQuantity.value=String(mode.value==='per_product'?Math.min(999,Number(item.quantity)||1):1);productQuantity.dataset.packageField='productQuantity';quantityLabel.append(productQuantity);
   const priceLabel=document.createElement('label');priceLabel.textContent='Valor unitario (COP)';const price=document.createElement('input');price.type='number';price.min='0';price.step='1000';price.required=true;price.placeholder='Valor';price.value=item.unitPrice??'';price.dataset.packageField='price';priceLabel.append(price);
   const remove=document.createElement('button');remove.type='button';remove.className='remove-line';remove.textContent='×';remove.setAttribute('aria-label','Quitar servicio');remove.addEventListener('click',()=>{row.remove();updatePackageTotal()});
   const descLabel=document.createElement('label');descLabel.className='package-description';descLabel.textContent='Descripción del servicio';const desc=document.createElement('textarea');desc.rows=2;desc.maxLength=500;desc.placeholder='Detalla el servicio a prestar';desc.value=item.comment||'';desc.dataset.packageField='description';descLabel.append(desc);
-  service.addEventListener('change',updatePackageTotal);row.append(serviceLabel,modeLabel,priceLabel,remove,descLabel);row.addEventListener('input',updatePackageTotal);row.addEventListener('change',updatePackageTotal);$('#packageLines').append(row);updatePackageTotal();
+  mode.addEventListener('change',()=>{quantityLabel.hidden=mode.value!=='per_product';productQuantity.required=mode.value==='per_product';updatePackageTotal()});service.addEventListener('change',updatePackageTotal);row.append(serviceLabel,modeLabel,priceLabel,remove,descLabel,quantityLabel);row.addEventListener('input',updatePackageTotal);row.addEventListener('change',updatePackageTotal);if(prepend)$('#packageLines').prepend(row);else $('#packageLines').append(row);updatePackageTotal();
 }
 
-function updatePackageTotal(){const form=$('#packageForm');if(!form)return;const guests=Number(form.elements.guestCount.value)||0;let subtotal=0;for(const row of $('#packageLines').querySelectorAll('.package-line')){const quantity=row.querySelector('[data-package-field="mode"]').value==='per_person'?guests:1;subtotal+=quantity*(Number(row.querySelector('[data-package-field="price"]').value)||0)}const discount=Math.round(subtotal*(Number(form.elements.discountPercent.value)||0)/100);const rates={iva_5:5,iva_19:19,consumo_8:8};const tax=Math.round((subtotal-discount)*(rates[form.elements.taxType.value]||0)/100);$('#packageTotal').textContent=money.format(subtotal-discount+tax)}
+function updatePackageTotal(){const form=$('#packageForm');if(!form)return;const guests=Number(form.elements.guestCount.value)||0;let subtotal=0;for(const row of $('#packageLines').querySelectorAll('.package-line')){const mode=row.querySelector('[data-package-field="mode"]').value;const quantity=mode==='per_person'?guests:Number(row.querySelector('[data-package-field="productQuantity"]').value)||0;subtotal+=quantity*(Number(row.querySelector('[data-package-field="price"]').value)||0)}const discount=Math.round(subtotal*(Number(form.elements.discountPercent.value)||0)/100);const rates={iva_5:5,iva_19:19,consumo_8:8};const tax=Math.round((subtotal-discount)*(rates[form.elements.taxType.value]||0)/100);$('#packageTotal').textContent=money.format(subtotal-discount+tax)}
 
-function resetPackageForm(){const form=$('#packageForm');form.reset();form.elements.validityDays.value='30';form.elements.discountPercent.value='0';form.elements.quoteId.value='';form.elements.requestId.value='';$('#packageLines').replaceChildren();addPackageLine();packageEditingId=null;packageSaleMode=false;packageCurrentQuote=null;$('.package-reservation').hidden=true;$('#savePackageQuote').textContent='Guardar cotización';$('#savePackageQuote').hidden=false;$('#packageViewButton').hidden=true;$('#packageWhatsAppButton').hidden=true;$('#packageSaleButton').hidden=true;$('#packageEditorTitle').textContent='Nueva cotización de paquete';feedback($('#packageFeedback'),'');updatePackageTotal()}
+function resetPackageForm(){const form=$('#packageForm');form.reset();form.elements.validityDays.value='30';form.elements.discountPercent.value='0';form.elements.deposit.value='50';form.elements.quoteId.value='';form.elements.requestId.value='';$('#packageLines').replaceChildren();addPackageLine();packageEditingId=null;packageSaleMode=false;packageCurrentQuote=null;$('.package-reservation').hidden=true;$('#savePackageQuote').textContent='Guardar cotización';$('#savePackageQuote').hidden=false;$('#packageViewButton').hidden=true;$('#packageWhatsAppButton').hidden=true;$('#packageSaleButton').hidden=true;$('#packageEditorTitle').textContent='Nueva cotización de paquete';feedback($('#packageFeedback'),'');updatePackageTotal()}
 
 function preparePackageFromRequest(row){resetPackageForm();const form=$('#packageForm');form.elements.requestId.value=row.id;form.elements.recipientName.value=row.customer_name||'';form.elements.phone.value=row.phone||'';form.elements.eventDate.value=row.event_date||'';form.elements.city.value=row.city||'';form.elements.packageEventType.value=requestPackageType(row);form.elements.packageEventType.dispatchEvent(new Event('change'));form.elements.eventName.value=eventTypeName(requestPackageType(row));form.elements.comments.value=[row.notes,row.items?.length?`Servicios que solicitó el cliente: ${(row.items||[]).map(item=>`${item.quantity} × ${item.name}`).join(' · ')}`:''].filter(Boolean).join('\n');$('#packageEditor').hidden=false;$('#packageEditor').scrollIntoView({behavior:'smooth',block:'start'})}
 
-function openPackageQuote(quote,forSale=false,copy=false){resetPackageForm();const form=$('#packageForm'),pkg=quote.items?.[0]?.package||{};for(const [field,key] of [['recipientName','recipient_name'],['customerDocument','customer_document'],['phone','phone'],['email','email'],['eventName','event_name'],['eventDate','event_date'],['city','city'],['validityDays','validity_days'],['comments','comments'],['discountPercent','discount_percent'],['paymentMethod','payment_method'],['deposit','deposit']])form.elements[field].value=quote[key]??'';form.elements.packageEventType.value=pkg.eventType||'';form.elements.guestCount.value=pkg.guestCount||'';form.elements.taxType.value=quote.tax_type||'';$('#packageLines').replaceChildren();for(const item of quote.items||[])addPackageLine(item);packageCurrentQuote=quote;packageEditingId=copy?null:quote.id;if(!copy)form.elements.quoteId.value=quote.id;$('#packageEditorTitle').textContent=copy?`Copiar ${quote.quote_number}`:forSale?`Generar venta desde ${quote.quote_number}`:`Ver / editar ${quote.quote_number}`;$('.package-reservation').hidden=!forSale;if(forSale){packageSaleMode=true;const date=quote.event_date||new Date().toISOString().slice(0,10);form.elements.reservedFrom.value=date;form.elements.reservedUntil.value=date;$('#savePackageQuote').textContent='Confirmar y generar documento de venta'}else{packageSaleMode=false;$('#savePackageQuote').textContent=copy?'Guardar copia':'Guardar cambios'}$('#savePackageQuote').hidden=Boolean(salesRows.some(s=>s.quote_id===quote.id)&&!copy&&!forSale);$('#packageViewButton').hidden=copy;$('#packageWhatsAppButton').hidden=copy||!quote.phone;$('#packageSaleButton').hidden=forSale||copy||Boolean(salesRows.some(s=>s.quote_id===quote.id));$('#packageEditor').hidden=false;$('#packageEditor').scrollIntoView({behavior:'smooth',block:'start'});updatePackageTotal()}
+function openPackageQuote(quote,forSale=false,copy=false){resetPackageForm();const form=$('#packageForm'),pkg=quote.items?.[0]?.package||{};for(const [field,key] of [['recipientName','recipient_name'],['customerDocument','customer_document'],['phone','phone'],['email','email'],['eventName','event_name'],['eventDate','event_date'],['city','city'],['validityDays','validity_days'],['comments','comments'],['discountPercent','discount_percent'],['paymentMethod','payment_method'],['deposit','deposit']])form.elements[field].value=quote[key]??'';form.elements.deposit.value=depositPercent(quote.deposit);form.elements.packageEventType.value=pkg.eventType||'';form.elements.guestCount.value=pkg.guestCount||'';form.elements.taxType.value=quote.tax_type||'';$('#packageLines').replaceChildren();for(const item of quote.items||[])addPackageLine(item,{prepend:false});packageCurrentQuote=quote;packageEditingId=copy?null:quote.id;if(!copy)form.elements.quoteId.value=quote.id;$('#packageEditorTitle').textContent=copy?`Copiar ${quote.quote_number}`:forSale?`Generar venta desde ${quote.quote_number}`:`Ver / editar ${quote.quote_number}`;$('.package-reservation').hidden=!forSale;if(forSale){packageSaleMode=true;const date=quote.event_date||new Date().toISOString().slice(0,10);form.elements.reservedFrom.value=date;form.elements.reservedUntil.value=date;$('#savePackageQuote').textContent='Confirmar y generar documento de venta'}else{packageSaleMode=false;$('#savePackageQuote').textContent=copy?'Guardar copia':'Guardar cambios'}$('#savePackageQuote').hidden=Boolean(salesRows.some(s=>s.quote_id===quote.id)&&!copy&&!forSale);$('#packageViewButton').hidden=copy;$('#packageWhatsAppButton').hidden=copy||!quote.phone;$('#packageSaleButton').hidden=forSale||copy||Boolean(salesRows.some(s=>s.quote_id===quote.id));$('#packageEditor').hidden=false;$('#packageEditor').scrollIntoView({behavior:'smooth',block:'start'});updatePackageTotal()}
 
 $('#packageForm').addEventListener('input',updatePackageTotal);$('#packageForm').addEventListener('change',updatePackageTotal);
 $('#packageForm').elements.packageEventType.addEventListener('change',()=>{const dressId='package-vestido-de-quinceanera';for(const select of $('#packageLines').querySelectorAll('[data-package-field="service"]')){const dress=select.querySelector(`option[value="${dressId}"]`);dress.disabled=$('#packageForm').elements.packageEventType.value!=='event-quince';if(dress.disabled&&select.value===dressId)select.value=''}});
@@ -412,7 +417,7 @@ for(const field of ['recipientName','customerDocument'])$('#packageForm').elemen
 
 $('#packageForm').addEventListener('submit',async event=>{
   event.preventDefault();const form=event.currentTarget;const guestCount=Number(form.elements.guestCount.value);const rows=[...$('#packageLines').querySelectorAll('.package-line')];if(!rows.length){feedback($('#packageFeedback'),'Agrega al menos un servicio.',true);return}
-  const items=rows.map(row=>{const service=row.querySelector('[data-package-field="service"]'),mode=row.querySelector('[data-package-field="mode"]'),name=packageServices.find(x=>`package-${x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-')}`===service.value);return{id:service.value,name,category:'Paquete de eventos',quantity:mode.value==='per_person'?guestCount:1,unitPrice:Number(row.querySelector('[data-package-field="price"]').value),chargeMode:mode.value,comment:row.querySelector('[data-package-field="description"]').value,inventoryItem:false}});
+  const items=rows.map(row=>{const service=row.querySelector('[data-package-field="service"]'),mode=row.querySelector('[data-package-field="mode"]'),name=packageServices.find(x=>`package-${x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-')}`===service.value);return{id:service.value,name,category:'Paquete de eventos',quantity:mode.value==='per_person'?guestCount:Number(row.querySelector('[data-package-field="productQuantity"]').value),unitPrice:Number(row.querySelector('[data-package-field="price"]').value),chargeMode:mode.value,comment:row.querySelector('[data-package-field="description"]').value,inventoryItem:false}});
   if(items.some(item=>!item.name||!Number.isFinite(item.unitPrice)||item.unitPrice<0)){feedback($('#packageFeedback'),'Revisa los servicios, descripciones y valores.',true);return}
   items.forEach(item=>{item.package={kind:'event-package',eventType:form.elements.packageEventType.value,guestCount}});
   const data={action:packageSaleMode?'create-sale':packageEditingId?'update-quote':'create-quote',quoteId:packageSaleMode?packageCurrentQuote.id:packageEditingId||undefined,requestId:form.elements.requestId.value||null,reservedFrom:form.elements.reservedFrom.value,reservedUntil:form.elements.reservedUntil.value,recipientName:form.elements.recipientName.value,customerDocument:form.elements.customerDocument.value,phone:form.elements.phone.value,email:form.elements.email.value,eventName:form.elements.eventName.value||eventTypeName(form.elements.packageEventType.value),eventDate:form.elements.eventDate.value,city:form.elements.city.value,validityDays:Number(form.elements.validityDays.value),comments:form.elements.comments.value,discountPercent:Number(form.elements.discountPercent.value),taxType:form.elements.taxType.value,paymentMethod:form.elements.paymentMethod.value,deposit:form.elements.deposit.value,items};
@@ -841,21 +846,15 @@ function renderPrintDocument(quote, isSale = false) {
   const issued = new Date(`${(quote.created_at || new Date().toISOString()).slice(0, 10)}T12:00:00`);
   issued.setDate(issued.getDate() + validityDays);
   $('#printValidUntil').textContent = isSale ? 'No aplica' : formatDate(issued.toISOString().slice(0, 10));
-  const computedSubtotal = (quote.items || []).reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0) + (item.subitems || []).reduce((childSum, child) => childSum + (Number(child.quantity) || 0) * (Number(child.unitPrice) || 0), 0), 0);
-  const subtotal = Number(quote.subtotal) || computedSubtotal;
-  $('#printSubtotal').textContent = money.format(subtotal);
-  $('#printDiscountPercent').textContent = String(Number(quote.discount_percent) || 0);
-  $('#printDiscount').textContent = money.format(Number(quote.discount_amount) || 0);
-  const legacyIvaPercent = Number(quote.iva_percent) || 0;
-  const taxType = quote.tax_type || (legacyIvaPercent ? 'iva_legacy' : '');
-  const taxNames = { iva_5: 'IVA 5%', iva_19: 'IVA 19%', consumo_8: 'Impuesto al consumo 8%' };
-  $('#printTaxRow').hidden = !taxType;
-  $('#printTaxAmount').hidden = !taxType;
-  $('#printTaxLabel').textContent = taxNames[taxType] || (taxType === 'iva_legacy' ? `IVA ${legacyIvaPercent}%` : '');
-  $('#printTaxAmount').textContent = money.format(Number(quote.tax_amount ?? quote.iva_amount) || 0);
+  const computedSubtotal=(quote.items||[]).reduce((sum,item)=>sum+(Number(item.quantity)||0)*(Number(item.unitPrice)||0)+(item.subitems||[]).reduce((childSum,child)=>childSum+(Number(child.quantity)||0)*(Number(child.unitPrice)||0),0),0);
+  $('#printSubtotal').textContent=money.format(Number(quote.subtotal)||computedSubtotal);
+  $('#printDiscountPercent').textContent=String(Number(quote.discount_percent)||0);
+  $('#printDiscount').textContent=money.format(Number(quote.discount_amount)||0);
+  const legacyIvaPercent=Number(quote.iva_percent)||0;const taxType=quote.tax_type||(legacyIvaPercent?'iva_legacy':'');const taxNames={iva_5:'IVA 5%',iva_19:'IVA 19%',consumo_8:'Impuesto al consumo 8%'};
+  $('#printTaxRow').hidden=!taxType;$('#printTaxAmount').hidden=!taxType;$('#printTaxLabel').textContent=taxNames[taxType]||(taxType==='iva_legacy'?`IVA ${legacyIvaPercent}%`:'');$('#printTaxAmount').textContent=money.format(Number(quote.tax_amount??quote.iva_amount)||0);
   $('#printTotal').textContent = money.format(Number(quote.total) || 0);
   $('#printPaymentMethod').textContent = quote.payment_method || 'Por acordar';
-  $('#printDeposit').textContent = quote.deposit || 'Por acordar';
+  $('#printDeposit').textContent = `${depositPercent(quote.deposit)}%`;
   const paymentSection=$('#printPaymentStatus');
   paymentSection.hidden=!isSale;
   const paymentRows=$('#printPaymentRows');
@@ -893,25 +892,15 @@ function renderPrintDocument(quote, isSale = false) {
   for (const { item, number: itemNumber, parent } of printableItems) {
     const tr = document.createElement('tr');
     if (parent) tr.className = 'print-subitem-row';
-    const number = document.createElement('td'); number.textContent = itemNumber;
+    const service = document.createElement('td'); service.textContent = item.name || '';
+    const quantity = document.createElement('td');
+    const quantityUnit=item.chargeMode==='per_person'?'personas':item.chargeMode==='per_product'?'productos':'unid.';
+    quantity.textContent = `${item.quantity} ${quantityUnit}`;
     const description = document.createElement('td');
-    description.className = parent ? 'line-description print-subitem-description' : 'line-description';
-    description.textContent = `${item.name}${item.category ? ` · ${item.category}` : ''}`;
-    if (parent) {
-      const parentLabel = document.createElement('small');
-      parentLabel.textContent = `Complemento de ${parent.name}`;
-      description.append(parentLabel);
-    }
-    if (item.comment) {
-      const small = document.createElement('small');
-      small.textContent = item.comment;
-      description.append(small);
-    }
-    const quantity = document.createElement('td'); quantity.textContent = String(item.quantity);
-    const unit = document.createElement('td'); unit.textContent = item.chargeMode==='per_person'?'Persona':'Unid.';
-    const unitPrice = document.createElement('td'); unitPrice.textContent = money.format(Number(item.unitPrice) || 0);
-    const total = document.createElement('td'); total.textContent = money.format((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0));
-    tr.append(number, description, quantity, unit, unitPrice, total); tbody.append(tr);
+    description.className = 'line-description';
+    description.textContent = item.comment || (item.category==='Paquete de eventos'?'—':item.category) || '—';
+    if (parent) description.textContent = `Complemento de ${parent.name}. ${description.textContent}`;
+    tr.append(service, quantity, description); tbody.append(tr);
   }
 }
 
