@@ -244,6 +244,28 @@ export default async function handler(req, res) {
     }
   }
 
+  if (body?.action === 'update-sale') {
+    const saleId=safeText(body.saleId,40);
+    const reservedFrom=safeText(body.reservedFrom,10),reservedUntil=safeText(body.reservedUntil,10);
+    if(!/^[0-9a-f-]{36}$/i.test(saleId)||!/^\d{4}-\d{2}-\d{2}$/.test(reservedFrom)||!/^\d{4}-\d{2}-\d{2}$/.test(reservedUntil)||reservedUntil<reservedFrom)return sendJson(res,400,{error:'Indica un intervalo válido para la reserva.'});
+    const normalized=normalizeQuote({...body,requestId:null},admin);
+    if(!normalized)return sendJson(res,400,{error:'Revisa el cliente y los productos del documento.'});
+    if(!normalized.p_event_name||!normalized.p_event_date)return sendJson(res,400,{error:'Indica el tipo de evento y su fecha.'});
+    try{
+      const existing=await supabaseRequest('sales_documents','GET',undefined,`?select=id,status,quote_id,sale_number&id=eq.${saleId}&limit=1`);
+      if(!existing?.length)return sendJson(res,404,{error:'No se encontró el documento de venta.'});
+      if(existing[0].status!=='active')return sendJson(res,409,{error:'Los documentos anulados no se pueden editar.'});
+      const movements=await supabaseRequest('sales_document_movements','GET',undefined,`?select=movement_type,amount&sales_document_id=eq.${saleId}`);
+      const totals=(movements||[]).reduce((sum,row)=>{const amount=Number(row.amount)||0;if(row.movement_type==='installment'||row.movement_type==='full_payment')sum.received+=amount;else if(row.movement_type==='refund')sum.refunds+=amount;else if(row.movement_type==='additional_charge')sum.charges+=amount;return sum},{received:0,refunds:0,charges:0});
+      const balance=normalized.p_total+totals.charges+totals.refunds-totals.received;
+      if(balance<0)return sendJson(res,409,{error:'El nuevo total queda por debajo de los pagos recibidos. Ajusta el total o registra una devolución antes de guardar.'});
+      const values={recipient_name:normalized.p_recipient_name,phone:normalized.p_phone,customer_document:normalized.p_customer_document,email:normalized.p_email,event_name:normalized.p_event_name,event_date:normalized.p_event_date,city:normalized.p_city,reserved_from:reservedFrom,reserved_until:reservedUntil,comments:normalized.p_comments,items:normalized.p_items,subtotal:normalized.p_subtotal,discount_percent:normalized.p_discount_percent,discount_amount:normalized.p_discount_amount,iva_percent:normalized.p_iva_percent,iva_amount:normalized.p_iva_amount,tax_type:normalized.p_tax_type,tax_percent:normalized.p_tax_percent,tax_amount:normalized.p_tax_amount,total:normalized.p_total,payment_method:normalized.p_payment_method,deposit:normalized.p_deposit,updated_at:new Date().toISOString(),updated_by:admin.name};
+      await supabaseRequest(`sales_documents?id=eq.${saleId}&status=eq.active`,'PATCH',values);
+      const rows=await supabaseRequest('sales_documents','GET',undefined,`?select=*&id=eq.${saleId}&limit=1`);
+      return sendJson(res,200,{salesDocument:rows?.[0]});
+    }catch(error){logDatabaseFailure('Edición de documento de venta',error);return sendJson(res,503,{error:'No se pudieron guardar los cambios del documento de venta.'});}
+  }
+
   if (body?.action === 'annul-sale') {
     const saleId = safeText(body.saleId, 40);
     const reason = safeText(body.reason, 1000);
