@@ -16,6 +16,14 @@ let editingQuoteId = null;
 let quoteIsDirty = false;
 let activeSaleDocument = null;
 let activeAttachments = [];
+const packageServices = ['Decoración de techo','Mesas','Mantelería','Centros de mesa','Decoración principal','Sillas','Zona de fotos','Zona de torta','Cristalería','Bebidas','Comida','Fotografía y vídeo','Meseros','Logística','Transporte','Cabina de fotos','Pista led','Pantallas led','Sonido y animación','Dj y animador','Pasabocas','Torta','Zona de fotos de nombre','Espejo de entrada','Pólvora de entrada y vals','Vestido de quinceañera'];
+let packageEditingId = null;
+let packageSaleMode = false;
+let packageCurrentQuote = null;
+
+function isPackageRecord(row) { return Boolean(row?.items?.some(item => item?.package?.kind === 'event-package')); }
+function requestPackageType(row) { const id=(row?.items||[]).find(item=>['event-bodas','event-quince','event-sociales','event-corporativos'].includes(item.id))?.id; return id || ''; }
+function eventTypeName(id) { return ({'event-bodas':'Boda','event-quince':'Quince años','event-sociales':'Eventos sociales','event-corporativos':'Eventos corporativos'})[id] || ''; }
 
 function feedback(target, message, isError = false) {
   target.textContent = message;
@@ -114,16 +122,17 @@ function formatDate(value) {
 function renderRequests() {
   const list = $('#requestList');
   list.replaceChildren();
-  $('#pendingCount').textContent = requestRows.filter((row) => row.status === 'pending').length;
-  $('#answeredCount').textContent = requestRows.filter((row) => row.status === 'quoted').length;
-  if (!requestRows.length) {
+  const managementRequests = requestRows.filter(row => !requestPackageType(row));
+  $('#pendingCount').textContent = managementRequests.filter((row) => row.status === 'pending').length;
+  $('#answeredCount').textContent = managementRequests.filter((row) => row.status === 'quoted').length;
+  if (!managementRequests.length) {
     const empty = document.createElement('p');
     empty.className = 'empty-note';
     empty.textContent = 'Todavía no hay solicitudes registradas.';
     list.append(empty);
     return;
   }
-  for (const row of requestRows) {
+  for (const row of managementRequests) {
     const card = document.createElement('article');
     card.className = 'request-card';
     card.dataset.requestId = row.id;
@@ -167,8 +176,9 @@ function renderRequests() {
 function renderQuotes() {
   const list = $('#quoteList');
   list.replaceChildren();
-  $('#quoteCount').textContent = quoteRows.length;
-  if (!quoteRows.length) {
+  const managementQuotes=quoteRows.filter(q=>!isPackageRecord(q));
+  $('#quoteCount').textContent = managementQuotes.length;
+  if (!managementQuotes.length) {
     const empty = document.createElement('p');
     empty.className = 'empty-note';
     empty.textContent = 'Aún no hay cotizaciones guardadas.';
@@ -176,7 +186,7 @@ function renderQuotes() {
     renderSales(); renderDashboards(); return;
   }
   const search = ($('#quoteSearch')?.value || '').toLowerCase().trim();
-  const visibleQuotes = quoteRows.filter((q) => [q.quote_number,q.event_name,q.recipient_name,q.phone,q.event_date].join(' ').toLowerCase().includes(search));
+  const visibleQuotes = managementQuotes.filter((q) => [q.quote_number,q.event_name,q.recipient_name,q.phone,q.event_date].join(' ').toLowerCase().includes(search));
   for (const quote of visibleQuotes) {
     const card = document.createElement('article');
     card.className = 'quote-card';
@@ -212,7 +222,7 @@ function renderQuotes() {
 function renderSales() {
   const list = $('#salesList'); list.replaceChildren();
   const search = ($('#saleSearch')?.value || '').toLowerCase().trim();
-  const rows = salesRows.filter((s) => [s.sale_number,s.event_name,s.recipient_name,s.phone,s.event_date].join(' ').toLowerCase().includes(search));
+  const rows = salesRows.filter((s) => !isPackageRecord(s) && [s.sale_number,s.event_name,s.recipient_name,s.phone,s.event_date].join(' ').toLowerCase().includes(search));
   if (!rows.length) { const p = document.createElement('p'); p.className='empty-note'; p.textContent='No hay documentos que coincidan.'; list.append(p); return; }
   for (const sale of rows) {
     const card = document.createElement('article'); card.className='quote-card';
@@ -348,7 +358,68 @@ function renderLists() {
   renderRequests();
   renderQuotes();
   renderPayments();
+  renderPackages();
 }
+
+function renderPackages() {
+  const requests=$('#packageRequests'), quotes=$('#packageQuotes'), sales=$('#packageSales');
+  if(!requests||!quotes||!sales)return;
+  requests.replaceChildren();quotes.replaceChildren();sales.replaceChildren();
+  const pending=requestRows.filter(row=>requestPackageType(row));
+  if(!pending.length)requests.innerHTML='<p class="empty-note">No hay solicitudes de paquetes de eventos.</p>';
+  for(const row of pending){
+    const card=document.createElement('article');card.className='request-card';const h=document.createElement('h3');h.textContent=row.customer_name||'Cliente';const meta=document.createElement('p');meta.textContent=`${eventTypeName(requestPackageType(row))} · ${formatDate(row.event_date)} · ${row.city||'Ciudad por confirmar'}${row.phone?` · ${row.phone}`:''}`;const detail=document.createElement('p');detail.textContent=row.notes||'Sin detalles adicionales.';const selected=document.createElement('p');selected.className='request-card-items';selected.textContent=(row.items||[]).map(item=>`${item.quantity} × ${item.name}`).join(' · ')||'Sin servicios especificados.';const button=document.createElement('button');button.type='button';button.className='admin-button admin-button-outline';button.textContent='Preparar cotización';button.addEventListener('click',()=>preparePackageFromRequest(row));card.append(h,meta,detail,selected,button);requests.append(card);
+  }
+  const qsearch=($('#packageQuoteSearch')?.value||'').toLowerCase().trim();
+  const packageQuotes=quoteRows.filter(isPackageRecord).filter(q=>[q.quote_number,q.event_name,q.recipient_name,q.customer_document,q.phone,q.event_date,q.items?.[0]?.package?.eventType].join(' ').toLowerCase().includes(qsearch));
+  if(!packageQuotes.length)quotes.innerHTML='<p class="empty-note">Aún no hay cotizaciones de paquetes.</p>';
+  for(const q of packageQuotes){const card=document.createElement('article');card.className='quote-card';const info=document.createElement('div');const h=document.createElement('h3');h.textContent=q.recipient_name||'Cliente';const meta=document.createElement('p');meta.textContent=`${q.quote_number} · ${eventTypeName(q.items?.[0]?.package?.eventType)} · ${formatDate(q.event_date)} · ${money.format(Number(q.total)||0)}`;info.append(h,meta);const actions=document.createElement('div');actions.className='quote-card-actions';const linked=salesRows.find(s=>s.quote_id===q.id);const edit=document.createElement('button');edit.type='button';edit.className='admin-button admin-button-outline';edit.textContent=linked?'Ver cotización':'Ver / editar';edit.addEventListener('click',()=>openPackageQuote(q));actions.append(edit);if(linked){const b=document.createElement('button');b.type='button';b.className='admin-button admin-button-primary';b.textContent=`Ver ${linked.sale_number}`;b.addEventListener('click',()=>openSalesDocument(linked));actions.append(b)}else{const b=document.createElement('button');b.type='button';b.className='admin-button admin-button-primary';b.textContent='Generar venta';b.addEventListener('click',()=>startPackageSale(q));actions.append(b);const del=document.createElement('button');del.type='button';del.className='admin-button admin-button-quiet';del.textContent='Eliminar';del.addEventListener('click',()=>deleteQuote(q));actions.append(del)}const cp=document.createElement('button');cp.type='button';cp.className='admin-button admin-button-quiet';cp.textContent='Copiar';cp.addEventListener('click',()=>openPackageQuote(q,false,true));actions.append(cp);card.append(info,actions);quotes.append(card)}
+  const ssearch=($('#packageSaleSearch')?.value||'').toLowerCase().trim();const packageSales=salesRows.filter(isPackageRecord).filter(s=>[s.sale_number,s.event_name,s.recipient_name,s.customer_document,s.phone,s.event_date,s.items?.[0]?.package?.eventType].join(' ').toLowerCase().includes(ssearch));
+  if(!packageSales.length)sales.innerHTML='<p class="empty-note">Aún no hay documentos de venta de paquetes.</p>';
+  for(const sale of packageSales){const card=document.createElement('article');card.className='quote-card';const info=document.createElement('div');const h=document.createElement('h3');h.textContent=`${sale.recipient_name||'Cliente'} · ${eventTypeName(sale.items?.[0]?.package?.eventType)}`;const meta=document.createElement('p');meta.textContent=`${sale.sale_number} · ${formatDate(sale.event_date)} · ${money.format(Number(sale.total)||0)} · ${sale.status==='annulled'?'ANULADO':'Vigente'}`;const b=document.createElement('button');b.type='button';b.className='admin-button admin-button-primary';b.textContent='Abrir documento';b.addEventListener('click',()=>openSalesDocument(sale));info.append(h,meta);card.append(info,b);sales.append(card)}
+  const clients=new Map();for(const row of [...quoteRows,...salesRows]){const key=(row.customer_document||row.recipient_name||'').toLowerCase();if(key&&!clients.has(key))clients.set(key,row)}
+  const nameList=$('#packageClientNames'),docList=$('#packageClientDocuments');nameList.replaceChildren();docList.replaceChildren();for(const row of clients.values()){for(const [list,value] of [[nameList,row.recipient_name],[docList,row.customer_document]])if(value){const option=document.createElement('option');option.value=value;list.append(option)}}
+}
+
+function addPackageLine(item={}){
+  const row=document.createElement('div');row.className='package-line';
+  const serviceLabel=document.createElement('label');serviceLabel.textContent='Servicio';const service=document.createElement('select');service.required=true;service.dataset.packageField='service';service.append(new Option('Seleccionar servicio',''));for(const name of packageServices){const option=new Option(name,`package-${name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-')}`);if(name==='Vestido de quinceañera'&&$('#packageForm').elements.packageEventType.value!=='event-quince')option.disabled=true;service.append(option)}service.value=item.id||'';serviceLabel.append(service);
+  const modeLabel=document.createElement('label');modeLabel.textContent='Forma de cobro';const mode=document.createElement('select');mode.dataset.packageField='mode';mode.append(new Option('Por persona','per_person'),new Option('Valor total','total'));mode.value=item.chargeMode||'per_person';modeLabel.append(mode);
+  const priceLabel=document.createElement('label');priceLabel.textContent='Valor unitario (COP)';const price=document.createElement('input');price.type='number';price.min='0';price.step='1000';price.required=true;price.placeholder='Valor';price.value=item.unitPrice??'';price.dataset.packageField='price';priceLabel.append(price);
+  const remove=document.createElement('button');remove.type='button';remove.className='remove-line';remove.textContent='×';remove.setAttribute('aria-label','Quitar servicio');remove.addEventListener('click',()=>{row.remove();updatePackageTotal()});
+  const descLabel=document.createElement('label');descLabel.className='package-description';descLabel.textContent='Descripción del servicio';const desc=document.createElement('textarea');desc.rows=2;desc.maxLength=500;desc.placeholder='Detalla el servicio a prestar';desc.value=item.comment||'';desc.dataset.packageField='description';descLabel.append(desc);
+  service.addEventListener('change',updatePackageTotal);row.append(serviceLabel,modeLabel,priceLabel,remove,descLabel);row.addEventListener('input',updatePackageTotal);row.addEventListener('change',updatePackageTotal);$('#packageLines').append(row);updatePackageTotal();
+}
+
+function updatePackageTotal(){const form=$('#packageForm');if(!form)return;const guests=Number(form.elements.guestCount.value)||0;let subtotal=0;for(const row of $('#packageLines').querySelectorAll('.package-line')){const quantity=row.querySelector('[data-package-field="mode"]').value==='per_person'?guests:1;subtotal+=quantity*(Number(row.querySelector('[data-package-field="price"]').value)||0)}const discount=Math.round(subtotal*(Number(form.elements.discountPercent.value)||0)/100);const rates={iva_5:5,iva_19:19,consumo_8:8};const tax=Math.round((subtotal-discount)*(rates[form.elements.taxType.value]||0)/100);$('#packageTotal').textContent=money.format(subtotal-discount+tax)}
+
+function resetPackageForm(){const form=$('#packageForm');form.reset();form.elements.validityDays.value='30';form.elements.discountPercent.value='0';form.elements.quoteId.value='';form.elements.requestId.value='';$('#packageLines').replaceChildren();addPackageLine();packageEditingId=null;packageSaleMode=false;packageCurrentQuote=null;$('.package-reservation').hidden=true;$('#savePackageQuote').textContent='Guardar cotización';$('#savePackageQuote').hidden=false;$('#packageViewButton').hidden=true;$('#packageWhatsAppButton').hidden=true;$('#packageSaleButton').hidden=true;$('#packageEditorTitle').textContent='Nueva cotización de paquete';feedback($('#packageFeedback'),'');updatePackageTotal()}
+
+function preparePackageFromRequest(row){resetPackageForm();const form=$('#packageForm');form.elements.requestId.value=row.id;form.elements.recipientName.value=row.customer_name||'';form.elements.phone.value=row.phone||'';form.elements.eventDate.value=row.event_date||'';form.elements.city.value=row.city||'';form.elements.packageEventType.value=requestPackageType(row);form.elements.packageEventType.dispatchEvent(new Event('change'));form.elements.eventName.value=eventTypeName(requestPackageType(row));form.elements.comments.value=[row.notes,row.items?.length?`Servicios que solicitó el cliente: ${(row.items||[]).map(item=>`${item.quantity} × ${item.name}`).join(' · ')}`:''].filter(Boolean).join('\n');$('#packageEditor').hidden=false;$('#packageEditor').scrollIntoView({behavior:'smooth',block:'start'})}
+
+function openPackageQuote(quote,forSale=false,copy=false){resetPackageForm();const form=$('#packageForm'),pkg=quote.items?.[0]?.package||{};for(const [field,key] of [['recipientName','recipient_name'],['customerDocument','customer_document'],['phone','phone'],['email','email'],['eventName','event_name'],['eventDate','event_date'],['city','city'],['validityDays','validity_days'],['comments','comments'],['discountPercent','discount_percent'],['paymentMethod','payment_method'],['deposit','deposit']])form.elements[field].value=quote[key]??'';form.elements.packageEventType.value=pkg.eventType||'';form.elements.guestCount.value=pkg.guestCount||'';form.elements.taxType.value=quote.tax_type||'';$('#packageLines').replaceChildren();for(const item of quote.items||[])addPackageLine(item);packageCurrentQuote=quote;packageEditingId=copy?null:quote.id;if(!copy)form.elements.quoteId.value=quote.id;$('#packageEditorTitle').textContent=copy?`Copiar ${quote.quote_number}`:forSale?`Generar venta desde ${quote.quote_number}`:`Ver / editar ${quote.quote_number}`;$('.package-reservation').hidden=!forSale;if(forSale){packageSaleMode=true;const date=quote.event_date||new Date().toISOString().slice(0,10);form.elements.reservedFrom.value=date;form.elements.reservedUntil.value=date;$('#savePackageQuote').textContent='Confirmar y generar documento de venta'}else{packageSaleMode=false;$('#savePackageQuote').textContent=copy?'Guardar copia':'Guardar cambios'}$('#savePackageQuote').hidden=Boolean(salesRows.some(s=>s.quote_id===quote.id)&&!copy&&!forSale);$('#packageViewButton').hidden=copy;$('#packageWhatsAppButton').hidden=copy||!quote.phone;$('#packageSaleButton').hidden=forSale||copy||Boolean(salesRows.some(s=>s.quote_id===quote.id));$('#packageEditor').hidden=false;$('#packageEditor').scrollIntoView({behavior:'smooth',block:'start'});updatePackageTotal()}
+
+$('#packageForm').addEventListener('input',updatePackageTotal);$('#packageForm').addEventListener('change',updatePackageTotal);
+$('#packageForm').elements.packageEventType.addEventListener('change',()=>{const dressId='package-vestido-de-quinceanera';for(const select of $('#packageLines').querySelectorAll('[data-package-field="service"]')){const dress=select.querySelector(`option[value="${dressId}"]`);dress.disabled=$('#packageForm').elements.packageEventType.value!=='event-quince';if(dress.disabled&&select.value===dressId)select.value=''}});
+$('#newPackageQuote').addEventListener('click',()=>{resetPackageForm();$('#packageEditor').hidden=false;$('#packageEditor').scrollIntoView({behavior:'smooth',block:'start'})});
+$('#closePackageEditor').addEventListener('click',()=>{$('#packageEditor').hidden=true});$('#addPackageLine').addEventListener('click',()=>addPackageLine());
+$('#packageViewButton').addEventListener('click',()=>{if(!packageCurrentQuote)return;if(packageCurrentQuote.sale_number)openSalesDocument(packageCurrentQuote);else printQuote(packageCurrentQuote)});
+$('#packageWhatsAppButton').addEventListener('click',()=>{if(packageCurrentQuote)sendDocumentToWhatsApp(packageCurrentQuote)});
+function startPackageSale(quote){if(!confirm('Al generar el documento de venta, esta cotización quedará bloqueada. El documento de venta solo podrá anularse y, para corregirlo, tendrás que crear una cotización nueva. ¿Continuar?'))return;openPackageQuote(quote,true)}
+$('#packageSaleButton').addEventListener('click',()=>{if(packageCurrentQuote)startPackageSale(packageCurrentQuote)});
+$('#packageQuoteSearch').addEventListener('input',renderPackages);$('#packageSaleSearch').addEventListener('input',renderPackages);
+for(const field of ['recipientName','customerDocument'])$('#packageForm').elements[field].addEventListener('change',()=>{const value=$('#packageForm').elements[field].value.trim().toLowerCase();if(!value)return;const rows=[...quoteRows,...salesRows];const match=field==='customerDocument'?rows.find(row=>(row.customer_document||'').toLowerCase()===value):rows.find(row=>(row.recipient_name||'').toLowerCase()===value)||rows.find(row=>(row.recipient_name||'').toLowerCase().includes(value));if(!match)return;for(const [key,prop] of [['recipientName','recipient_name'],['customerDocument','customer_document'],['phone','phone'],['email','email']])if(match[prop])$('#packageForm').elements[key].value=match[prop]});
+
+$('#packageForm').addEventListener('submit',async event=>{
+  event.preventDefault();const form=event.currentTarget;const guestCount=Number(form.elements.guestCount.value);const rows=[...$('#packageLines').querySelectorAll('.package-line')];if(!rows.length){feedback($('#packageFeedback'),'Agrega al menos un servicio.',true);return}
+  const items=rows.map(row=>{const service=row.querySelector('[data-package-field="service"]'),mode=row.querySelector('[data-package-field="mode"]'),name=packageServices.find(x=>`package-${x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-')}`===service.value);return{id:service.value,name,category:'Paquete de eventos',quantity:mode.value==='per_person'?guestCount:1,unitPrice:Number(row.querySelector('[data-package-field="price"]').value),chargeMode:mode.value,comment:row.querySelector('[data-package-field="description"]').value,inventoryItem:false}});
+  if(items.some(item=>!item.name||!Number.isFinite(item.unitPrice)||item.unitPrice<0)){feedback($('#packageFeedback'),'Revisa los servicios, descripciones y valores.',true);return}
+  items.forEach(item=>{item.package={kind:'event-package',eventType:form.elements.packageEventType.value,guestCount}});
+  const data={action:packageSaleMode?'create-sale':packageEditingId?'update-quote':'create-quote',quoteId:packageSaleMode?packageCurrentQuote.id:packageEditingId||undefined,requestId:form.elements.requestId.value||null,reservedFrom:form.elements.reservedFrom.value,reservedUntil:form.elements.reservedUntil.value,recipientName:form.elements.recipientName.value,customerDocument:form.elements.customerDocument.value,phone:form.elements.phone.value,email:form.elements.email.value,eventName:form.elements.eventName.value||eventTypeName(form.elements.packageEventType.value),eventDate:form.elements.eventDate.value,city:form.elements.city.value,validityDays:Number(form.elements.validityDays.value),comments:form.elements.comments.value,discountPercent:Number(form.elements.discountPercent.value),taxType:form.elements.taxType.value,paymentMethod:form.elements.paymentMethod.value,deposit:form.elements.deposit.value,items};
+  if(packageSaleMode&&(!data.reservedFrom||!data.reservedUntil||data.reservedUntil<data.reservedFrom)){feedback($('#packageFeedback'),'Indica un periodo válido para el evento.',true);return}
+  const button=$('#savePackageQuote');button.disabled=true;feedback($('#packageFeedback'),packageSaleMode?'Generando documento de venta…':'Guardando cotización…');
+  try{const result=await api('/api/admin',{method:'POST',body:JSON.stringify(data)});const saved=result.quote||result.salesDocument;packageCurrentQuote=saved;if(result.quote){packageEditingId=saved.id;form.elements.quoteId.value=saved.id;$('#packageEditorTitle').textContent=`Ver / editar ${saved.quote_number}`;$('#savePackageQuote').textContent='Guardar cambios';$('#packageViewButton').hidden=false;$('#packageWhatsAppButton').hidden=!saved.phone;$('#packageSaleButton').hidden=false;feedback($('#packageFeedback'),`Cotización ${saved.quote_number} guardada.`)}else{packageSaleMode=false;$('.package-reservation').hidden=true;$('#savePackageQuote').hidden=true;$('#packageSaleButton').hidden=true;$('#packageViewButton').hidden=false;$('#packageWhatsAppButton').hidden=!saved.phone;feedback($('#packageFeedback'),`Documento de venta ${saved.sale_number} generado.`)}await loadData();renderPrintDocument(saved,Boolean(result.salesDocument));if(result.salesDocument)await openSalesDocument(saved)}catch(error){feedback($('#packageFeedback'),error.message,true)}finally{button.disabled=false}
+});
 
 async function deleteQuote(quote) {
   if (!window.confirm(`¿Eliminar la cotización ${quote.quote_number} de ${quote.recipient_name}?`)) return;
@@ -756,7 +827,10 @@ function renderPrintDocument(quote, isSale = false) {
   $('#printCustomerDocument').textContent = quote.customer_document || '—';
   $('#printPhone').textContent = quote.phone || '—';
   $('#printEmail').textContent = quote.email || '—';
+  const packageInfo=quote.items?.find(item=>item?.package?.kind==='event-package')?.package;
   $('#printEventName').textContent = quote.event_name || '—';
+  $('#printPackageTypeLabel').hidden=!packageInfo;$('#printPackageType').hidden=!packageInfo;$('#printGuestCountLabel').hidden=!packageInfo;$('#printGuestCount').hidden=!packageInfo;
+  $('#printPackageType').textContent=packageInfo?eventTypeName(packageInfo.eventType):'';$('#printGuestCount').textContent=packageInfo?String(packageInfo.guestCount):'';
   $('#printEventDate').textContent = formatDate(quote.event_date);
   $('#printAvailabilityNote').textContent=isSale?'Documento interno de control de venta. La reserva del mobiliario corresponde al periodo indicado y queda sujeta a la confirmación del anticipo o abono acordado.':'Durante la vigencia indicada se respetan los valores cotizados. La disponibilidad de los productos no queda reservada por esta cotización y se confirma al formalizar la reserva con el anticipo o abono acordado.';
   $('#printReservedFromLabel').hidden=!isSale;$('#printReservedFrom').hidden=!isSale;$('#printReservedUntilLabel').hidden=!isSale;$('#printReservedUntil').hidden=!isSale;
@@ -834,7 +908,7 @@ function renderPrintDocument(quote, isSale = false) {
       description.append(small);
     }
     const quantity = document.createElement('td'); quantity.textContent = String(item.quantity);
-    const unit = document.createElement('td'); unit.textContent = 'Unid.';
+    const unit = document.createElement('td'); unit.textContent = item.chargeMode==='per_person'?'Persona':'Unid.';
     const unitPrice = document.createElement('td'); unitPrice.textContent = money.format(Number(item.unitPrice) || 0);
     const total = document.createElement('td'); total.textContent = money.format((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0));
     tr.append(number, description, quantity, unit, unitPrice, total); tbody.append(tr);
@@ -864,7 +938,7 @@ $('#shareDocumentButton').addEventListener('click',()=>sendDocumentToWhatsApp(la
 $('#cancelSaleDraftButton').addEventListener('click', resetQuoteBuilder);
 $('#quoteSearch').addEventListener('input',renderQuotes);$('#saleSearch').addEventListener('input',renderSales);
 document.querySelectorAll('[data-period-for],#eventsDate,#occupancyDate').forEach(el=>el.addEventListener('change',renderDashboards));
-document.querySelectorAll('[data-admin-tab]').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('[data-admin-tab]').forEach(x=>x.classList.toggle('is-active',x===button));$('#managementDashboard').hidden=button.dataset.adminTab!=='management';$('#eventsDashboard').hidden=button.dataset.adminTab!=='events';$('#occupancyDashboard').hidden=button.dataset.adminTab!=='occupancy';$('#paymentsDashboard').hidden=button.dataset.adminTab!=='payments';if(button.dataset.adminTab==='events'||button.dataset.adminTab==='occupancy')renderDashboards();if(button.dataset.adminTab==='payments')renderPayments()}));
+document.querySelectorAll('[data-admin-tab]').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('[data-admin-tab]').forEach(x=>x.classList.toggle('is-active',x===button));$('#managementDashboard').hidden=button.dataset.adminTab!=='management';$('#packagesDashboard').hidden=button.dataset.adminTab!=='packages';$('#eventsDashboard').hidden=button.dataset.adminTab!=='events';$('#occupancyDashboard').hidden=button.dataset.adminTab!=='occupancy';$('#paymentsDashboard').hidden=button.dataset.adminTab!=='payments';if(button.dataset.adminTab==='events'||button.dataset.adminTab==='occupancy')renderDashboards();if(button.dataset.adminTab==='payments')renderPayments();if(button.dataset.adminTab==='packages')renderPackages()}));
 $('#refreshPaymentsButton').addEventListener('click',loadData);
 $('#paymentsSearch').addEventListener('input',renderPayments);
 $('#paymentSaleSelect').addEventListener('change',updatePaymentForm);

@@ -34,11 +34,17 @@ function normalizeQuote(body, admin) {
       quantity,
       unitPrice,
       comment: safeText(item?.comment, 500),
+      ...(item?.chargeMode === 'per_person' || item?.chargeMode === 'total' ? { chargeMode: item.chargeMode } : {}),
+      ...(item?.package && typeof item.package === 'object' ? { package: {
+        kind: safeText(item.package.kind, 40),
+        eventType: safeText(item.package.eventType, 80),
+        guestCount: Number(item.package.guestCount)
+      } } : {}),
       inventoryItem: Boolean(item?.inventoryItem) && !String(item?.id || '').startsWith('event-') && item?.id !== 'outside-inventory',
       subitems
     };
   });
-  if (normalizedItems.some((item) => !item.id || !item.name || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 999 || !Number.isFinite(item.unitPrice) || item.unitPrice < 0 || item.unitPrice > 1_000_000_000 || (item.subitems.length && !item.id.startsWith('event-')) || item.subitems.length > 80 || item.subitems.some((subitem) => !subitem.id || !subitem.name || !Number.isInteger(subitem.quantity) || subitem.quantity < 1 || subitem.quantity > 999 || !Number.isFinite(subitem.unitPrice) || subitem.unitPrice < 0 || subitem.unitPrice > 1_000_000_000))) return null;
+  if (normalizedItems.some((item) => !item.id || !item.name || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > (item.package?.kind === 'event-package' && item.chargeMode === 'per_person' ? 9999 : 999) || !Number.isFinite(item.unitPrice) || item.unitPrice < 0 || item.unitPrice > 1_000_000_000 || (item.subitems.length && !item.id.startsWith('event-')) || item.subitems.length > 80 || item.subitems.some((subitem) => !subitem.id || !subitem.name || !Number.isInteger(subitem.quantity) || subitem.quantity < 1 || subitem.quantity > 999 || !Number.isFinite(subitem.unitPrice) || subitem.unitPrice < 0 || subitem.unitPrice > 1_000_000_000))) return null;
   if (normalizedItems.reduce((count, item) => count + item.subitems.length, 0) > 200) return null;
   const subtotal = normalizedItems.reduce((sum, item) => sum + item.quantity * item.unitPrice + item.subitems.reduce((subitemSum, subitem) => subitemSum + subitem.quantity * subitem.unitPrice, 0), 0);
   if (!Number.isFinite(discountPercent) || discountPercent < 0 || discountPercent > 100 || (taxType && !tax) || !Number.isInteger(validityDays) || validityDays < 1 || validityDays > 365) return null;
