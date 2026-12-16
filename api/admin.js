@@ -2,15 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { requireAdmin, safeText, sendJson, supabaseRequest, verifySameOrigin, readBody } from '../lib/server.js';
 
 function logDatabaseFailure(context, error) {
-  const message = String(error?.message || error || 'Error desconocido')
+  const clean = (value) => String(value || '')
     .replace(/https?:\/\/\S+/g, '[URL oculta]')
     .replace(/(apikey|authorization|bearer)\s*[:=]?\s*\S+/gi, '$1=[oculto]')
     .slice(0, 300);
+  const message = clean(error?.message || error || 'Error desconocido');
+  const cause = error?.cause;
   console.error(`[api/admin] ${context}`, {
     name: error?.name || 'Error',
     code: error?.code || null,
     status: error?.status || null,
-    message
+    message,
+    causeName: cause?.name || null,
+    causeCode: cause?.code || null,
+    causeMessage: cause ? clean(cause.message) : null
   });
 }
 
