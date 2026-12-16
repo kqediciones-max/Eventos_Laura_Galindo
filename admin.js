@@ -377,8 +377,11 @@ function loadSalesDocumentEditor(sale){
 
 function startSalesDocumentEdit(sale){
   if(!sale||sale.status==='annulled')return;
-  if(!confirm(`¿Editar ${sale.sale_number}? Los abonos y movimientos existentes se conservarán; el saldo se recalculará con el nuevo total. Los documentos anulados no se pueden editar.`))return;
   $('#quotePreviewDialog').close();
+  if(!confirm(`¿Editar ${sale.sale_number}? Los abonos y movimientos existentes se conservarán; el saldo se recalculará con el nuevo total. Los documentos anulados no se pueden editar.`)){
+    $('#quotePreviewDialog').showModal();
+    return;
+  }
   const tab=isPackageRecord(sale)?'packages':'management';
   document.querySelector(`[data-admin-tab="${tab}"]`)?.click();
   if(tab==='packages')openPackageSalesEditor(sale);else loadSalesDocumentEditor(sale);
