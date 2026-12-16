@@ -1,6 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { requireAdmin, safeText, sendJson, supabaseRequest, verifySameOrigin, readBody } from '../lib/server.js';
 
+function logDatabaseFailure(context, error) {
+  const message = String(error?.message || error || 'Error desconocido')
+    .replace(/https?:\/\/\S+/g, '[URL oculta]')
+    .replace(/(apikey|authorization|bearer)\s*[:=]?\s*\S+/gi, '$1=[oculto]')
+    .slice(0, 300);
+  console.error(`[api/admin] ${context}`, {
+    name: error?.name || 'Error',
+    code: error?.code || null,
+    status: error?.status || null,
+    message
+  });
+}
+
 function normalizeQuote(body, admin) {
   const recipientName = safeText(body?.recipientName, 160);
   const items = Array.isArray(body?.items) ? body.items : [];
@@ -106,7 +119,8 @@ export default async function handler(req, res) {
       }
       res.setHeader('Cache-Control', 'no-store');
       return sendJson(res, 200, { user: admin, requests, quotes, salesDocuments, salesDocumentMovements, attachments });
-    } catch {
+    } catch (error) {
+      logDatabaseFailure('GET de datos administrativos', error);
       return sendJson(res, 503, { error: 'No se pudo consultar la base de datos.' });
     }
   }
@@ -285,7 +299,8 @@ export default async function handler(req, res) {
   try {
     const rows = await supabaseRequest('rpc/admin_create_quote_v3', 'POST', quote);
     return sendJson(res, 201, { quote: rows });
-  } catch {
+  } catch (error) {
+    logDatabaseFailure('Guardado de cotización', error);
     return sendJson(res, 503, { error: 'No se pudo guardar la cotización.' });
   }
 }
