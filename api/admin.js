@@ -122,8 +122,14 @@ export default async function handler(req, res) {
         const rows = await supabaseRequest('sales_document_attachments', 'GET', undefined, `?select=*&sales_document_id=eq.${attachmentsFor}&order=created_at.asc`);
         attachments = await Promise.all(rows.map(async (row) => ({ ...row, url: await signedObjectUrl(row.object_path) })));
       }
+      const quoteAttachmentsFor = safeText(req.query?.quoteAttachmentsFor, 40);
+      let quoteAttachments = [];
+      if (quoteAttachmentsFor && /^[0-9a-f-]{36}$/i.test(quoteAttachmentsFor)) {
+        const rows = await supabaseRequest('quote_attachments', 'GET', undefined, `?select=*&quote_id=eq.${quoteAttachmentsFor}&order=created_at.asc`);
+        quoteAttachments = await Promise.all(rows.map(async (row) => ({ ...row, url: await signedObjectUrl(row.object_path) })));
+      }
       res.setHeader('Cache-Control', 'no-store');
-      return sendJson(res, 200, { user: admin, requests, quotes, salesDocuments, salesDocumentMovements, attachments });
+      return sendJson(res, 200, { user: admin, requests, quotes, salesDocuments, salesDocumentMovements, attachments, quoteAttachments });
     } catch (error) {
       logDatabaseFailure('GET de datos administrativos', error);
       return sendJson(res, 503, { error: 'No se pudo consultar la base de datos.' });
@@ -154,6 +160,17 @@ export default async function handler(req, res) {
       if (linked?.length) return sendJson(res, 409, { error: 'Esta cotización tiene un documento de venta asociado y no se puede eliminar.' });
       const existing = await supabaseRequest('quotes', 'GET', undefined, `?select=request_id&id=eq.${quoteId}&limit=1`);
       if (!existing?.length) return sendJson(res, 404, { error: 'No se encontró la cotización.' });
+      let quoteAttachments = [];
+      try {
+        quoteAttachments = await supabaseRequest('quote_attachments', 'GET', undefined, `?select=object_path&quote_id=eq.${quoteId}`);
+      } catch (error) {
+        const message = String(error.message || '');
+        if (!message.includes('quote_attachments') || !/42P01|does not exist|could not find the table|PGRST205/i.test(message)) throw error;
+      }
+      for (const attachment of quoteAttachments) {
+        await storageRequest(`/object/sales-doc-attachments/${attachment.object_path.split('/').map(encodeURIComponent).join('/')}`, 'DELETE');
+      }
+      if (quoteAttachments.length) await supabaseRequest(`quote_attachments?quote_id=eq.${quoteId}`, 'DELETE');
       await supabaseRequest(`quotes?id=eq.${quoteId}`, 'DELETE');
       const requestId = existing[0].request_id;
       if (requestId) {
@@ -295,6 +312,46 @@ export default async function handler(req, res) {
       return sendJson(res, 200, { ok: true });
     } catch {
       return sendJson(res, 503, { error: 'No se pudo eliminar el anexo.' });
+    }
+  }
+
+  if (body?.action === 'upload-quote-attachment') {
+    const quoteId = safeText(body.quoteId, 40);
+    const fileName = safeText(body.fileName, 180);
+    const contentType = safeText(body.contentType, 40);
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!/^[0-9a-f-]{36}$/i.test(quoteId) || !fileName || !allowed.includes(contentType) || typeof body.data !== 'string') return sendJson(res, 400, { error: 'Archivo no válido.' });
+    try {
+      const quotes = await supabaseRequest('quotes', 'GET', undefined, `?select=id,items&id=eq.${quoteId}&limit=1`);
+      if (!quotes?.length || !Array.isArray(quotes[0].items) || !quotes[0].items.some(item => item?.package?.kind === 'event-package')) return sendJson(res, 404, { error: 'No se encontró la cotización de evento.' });
+      const linked = await supabaseRequest('sales_documents', 'GET', undefined, `?select=id&quote_id=eq.${quoteId}&limit=1`);
+      if (linked?.length) return sendJson(res, 409, { error: 'La cotización ya tiene un documento de venta asociado; sus anexos están bloqueados.' });
+      const buffer = Buffer.from(body.data, 'base64');
+      if (!buffer.length || buffer.length > 5 * 1024 * 1024) return sendJson(res, 413, { error: 'Cada imagen debe pesar menos de 5 MB.' });
+      const path = `quotes/${quoteId}/${randomUUID()}.${contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg'}`;
+      await storageRequest(`/object/sales-doc-attachments/${path}`, 'POST', buffer, { 'Content-Type': contentType, 'x-upsert': 'false' });
+      const rows = await supabaseRequest('quote_attachments', 'POST', { quote_id: quoteId, object_path: path, file_name: fileName, content_type: contentType, created_by: admin.name });
+      return sendJson(res, 201, { attachment: { ...rows?.[0], url: await signedObjectUrl(path) } });
+    } catch (error) {
+      logDatabaseFailure('Anexo de cotización de evento', error);
+      return sendJson(res, 503, { error: 'No se pudo guardar la imagen anexa.' });
+    }
+  }
+
+  if (body?.action === 'delete-quote-attachment') {
+    const attachmentId = safeText(body.attachmentId, 40);
+    if (!/^[0-9a-f-]{36}$/i.test(attachmentId)) return sendJson(res, 400, { error: 'Anexo no válido.' });
+    try {
+      const rows = await supabaseRequest('quote_attachments', 'GET', undefined, `?select=id,quote_id,object_path&id=eq.${attachmentId}&limit=1`);
+      if (!rows?.length) return sendJson(res, 404, { error: 'No se encontró el anexo.' });
+      const linked = await supabaseRequest('sales_documents', 'GET', undefined, `?select=id&quote_id=eq.${rows[0].quote_id}&limit=1`);
+      if (linked?.length) return sendJson(res, 409, { error: 'La cotización ya tiene un documento de venta asociado; sus anexos están bloqueados.' });
+      await storageRequest(`/object/sales-doc-attachments/${rows[0].object_path.split('/').map(encodeURIComponent).join('/')}`, 'DELETE');
+      await supabaseRequest(`quote_attachments?id=eq.${attachmentId}`, 'DELETE');
+      return sendJson(res, 200, { ok: true });
+    } catch (error) {
+      logDatabaseFailure('Eliminación de anexo de cotización', error);
+      return sendJson(res, 503, { error: 'No se pudo eliminar la imagen anexa.' });
     }
   }
 

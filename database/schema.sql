@@ -153,10 +153,19 @@ create table if not exists public.sales_document_attachments (
   created_by text not null, created_at timestamptz not null default now()
 );
 
+create table if not exists public.quote_attachments (
+  id uuid primary key default gen_random_uuid(),
+  quote_id uuid not null references public.quotes(id) on delete restrict,
+  object_path text not null unique, file_name text not null,
+  content_type text not null check (content_type in ('image/jpeg', 'image/png', 'image/webp')),
+  created_by text not null, created_at timestamptz not null default now()
+);
+
 alter table public.sales_documents enable row level security;
 alter table public.sales_document_attachments enable row level security;
-revoke all on public.sales_documents, public.sales_document_attachments from anon, authenticated;
-grant all on public.sales_documents, public.sales_document_attachments to service_role;
+alter table public.quote_attachments enable row level security;
+revoke all on public.sales_documents, public.sales_document_attachments, public.quote_attachments from anon, authenticated;
+grant all on public.sales_documents, public.sales_document_attachments, public.quote_attachments to service_role;
 
 create or replace function public.protect_sales_document() returns trigger
 language plpgsql set search_path = public as $$
