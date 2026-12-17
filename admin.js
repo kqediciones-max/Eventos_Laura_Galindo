@@ -565,7 +565,9 @@ function addQuoteLine(item = {}, { prepend = true, focus = true } = {}) {
 
   const priceLabel = document.createElement('label');
   priceLabel.className = 'unit-label';
-  priceLabel.textContent = editingSaleId ? 'Valor por producto editable (COP)' : 'Valor unitario (COP)';
+  const priceCaption=document.createElement('span');
+  priceCaption.textContent = editingSaleId ? 'Valor por producto editable (COP)' : 'Valor unitario (COP)';
+  priceLabel.append(priceCaption);
   const price = document.createElement('input');
   price.type = 'number';
   price.min = '0';
@@ -579,7 +581,7 @@ function addQuoteLine(item = {}, { prepend = true, focus = true } = {}) {
   const lineTotal=document.createElement('output');lineTotal.className='line-total-inline';lineTotal.dataset.field='lineTotal';priceLabel.append(lineTotal);
   const syncPriceLabel = () => {
     const eventItem = select.value.startsWith('event-');
-    priceLabel.textContent = editingSaleId ? (eventItem ? 'Valor base editable (COP)' : 'Valor por producto editable (COP)') : eventItem ? 'Valor base del evento (COP)' : 'Valor unitario (COP)';
+    priceCaption.textContent = editingSaleId ? (eventItem ? 'Valor base editable (COP)' : 'Valor por producto editable (COP)') : eventItem ? 'Valor base del evento (COP)' : 'Valor unitario (COP)';
     price.placeholder = eventItem ? '0 si cotizas solo subítems' : 'Por definir';
   };
   select.addEventListener('change', syncPriceLabel);
