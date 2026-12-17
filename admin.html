@@ -73,7 +73,7 @@
           <form id="paymentForm" class="admin-form payment-form">
             <label>Documento de venta<select name="saleId" id="paymentSaleSelect" required></select></label>
             <div id="paymentBalanceHint" class="payment-balance-hint"></div>
-            <div class="form-grid"><label>Tipo de movimiento<select name="movementType" id="paymentType" required><option value="installment">Abono</option><option value="full_payment">Pago total</option><option value="refund">Devolución</option><option value="additional_charge">Cobro adicional no considerado</option></select></label><label>Valor (COP)<input name="amount" id="paymentAmount" type="number" min="1" step="1" required placeholder="Valor del movimiento"></label><label>Fecha del movimiento<input name="movementDate" id="paymentDate" type="date" required></label><label>Detalle / referencia<input name="note" maxlength="500" placeholder="Opcional"></label></div>
+            <div class="form-grid"><label>Tipo de movimiento<select name="movementType" id="paymentType" required><option value="installment">Abono</option><option value="full_payment">Pago total</option><option value="refund">Devolución</option><option value="additional_charge">Cobro adicional no considerado</option></select></label><label>Valor (COP)<input name="amount" id="paymentAmount" type="text" inputmode="numeric" required placeholder="Ej. 150.000"></label><label>Fecha del movimiento<input name="movementDate" id="paymentDate" type="date" required></label><label>Detalle / referencia<input name="note" maxlength="500" placeholder="Opcional"></label></div>
             <div class="payment-form-actions"><button class="admin-button admin-button-primary" type="submit" id="savePaymentButton">Guardar movimiento</button><p class="admin-feedback" id="paymentFeedback" role="status" aria-live="polite"></p></div>
           </form>
         </div>
@@ -150,6 +150,6 @@
   <script src="config.js"></script>
   <script src="catalogo.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" integrity="sha512-GsLlZN/3F2ErC5ifS5QtgpiJtWd43JWSuIgh7mbzZ8zBps+dvLusV+eNQATqgA/HdeKFVgA5v3S/cIrLF7QnIg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script src="admin.js"></script>
+  <script src="admin.js?v=20261217-amount-format"></script>
 </body>
 </html>
