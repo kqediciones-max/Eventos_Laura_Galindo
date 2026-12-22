@@ -57,7 +57,8 @@ function normalizeQuote(body, admin) {
       ...(item?.package && typeof item.package === 'object' ? { package: {
         kind: safeText(item.package.kind, 40),
         eventType: safeText(item.package.eventType, 80),
-        guestCount: Number(item.package.guestCount)
+        guestCount: Number(item.package.guestCount),
+        lineKey: safeText(item.package.lineKey, 80)
       } } : {}),
       inventoryItem: Boolean(item?.inventoryItem) && !String(item?.id || '').startsWith('event-') && item?.id !== 'outside-inventory',
       subitems
@@ -339,20 +340,21 @@ export default async function handler(req, res) {
 
   if (body?.action === 'upload-quote-attachment') {
     const quoteId = safeText(body.quoteId, 40);
+    const itemKey = safeText(body.itemKey, 80);
     const fileName = safeText(body.fileName, 180);
     const contentType = safeText(body.contentType, 40);
     const allowed = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!/^[0-9a-f-]{36}$/i.test(quoteId) || !fileName || !allowed.includes(contentType) || typeof body.data !== 'string') return sendJson(res, 400, { error: 'Archivo no válido.' });
+    if (!/^[0-9a-f-]{36}$/i.test(quoteId) || !/^[0-9a-f-]{36}$/i.test(itemKey) || !fileName || !allowed.includes(contentType) || typeof body.data !== 'string') return sendJson(res, 400, { error: 'Archivo no válido.' });
     try {
       const quotes = await supabaseRequest('quotes', 'GET', undefined, `?select=id,items&id=eq.${quoteId}&limit=1`);
-      if (!quotes?.length || !Array.isArray(quotes[0].items) || !quotes[0].items.some(item => item?.package?.kind === 'event-package')) return sendJson(res, 404, { error: 'No se encontró la cotización de evento.' });
+      if (!quotes?.length || !Array.isArray(quotes[0].items) || !quotes[0].items.some(item => item?.package?.kind === 'event-package' && item.package.lineKey === itemKey)) return sendJson(res, 404, { error: 'No se encontró el servicio de esta cotización.' });
       const linked = await supabaseRequest('sales_documents', 'GET', undefined, `?select=id&quote_id=eq.${quoteId}&limit=1`);
       if (linked?.length) return sendJson(res, 409, { error: 'La cotización ya tiene un documento de venta asociado; sus anexos están bloqueados.' });
       const buffer = Buffer.from(body.data, 'base64');
       if (!buffer.length || buffer.length > 5 * 1024 * 1024) return sendJson(res, 413, { error: 'Cada imagen debe pesar menos de 5 MB.' });
       const path = `quotes/${quoteId}/${randomUUID()}.${contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg'}`;
       await storageRequest(`/object/sales-doc-attachments/${path}`, 'POST', buffer, { 'Content-Type': contentType, 'x-upsert': 'false' });
-      const rows = await supabaseRequest('quote_attachments', 'POST', { quote_id: quoteId, object_path: path, file_name: fileName, content_type: contentType, created_by: admin.name });
+      const rows = await supabaseRequest('quote_attachments', 'POST', { quote_id: quoteId, item_key: itemKey, object_path: path, file_name: fileName, content_type: contentType, created_by: admin.name });
       return sendJson(res, 201, { attachment: { ...rows?.[0], url: await signedObjectUrl(path) } });
     } catch (error) {
       logDatabaseFailure('Anexo de cotización de evento', error);

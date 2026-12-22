@@ -130,3 +130,4 @@
 @media(max-width:760px){.payment-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.payment-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.payment-card-header{flex-direction:column}.payment-status{align-self:flex-start}}
 .payment-calculation-note{margin:-8px 0 12px;color:#81747a;font-size:12px}.payment-view-document{justify-self:start;min-height:34px}
 @media print{.quote-preview-toolbar,.attachment-manager{display:none!important}.print-attachments[hidden]{display:none!important}.print-annulled{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+.print-attachment-card{margin:0;break-inside:avoid}.print-attachment-card figcaption{font:9pt Arial,sans-serif;color:#65545b;margin:5px 0 10px}

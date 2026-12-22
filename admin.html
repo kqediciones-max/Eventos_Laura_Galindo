@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="admin.css">
+  <link rel="stylesheet" href="admin.css?v=20261217-package-editor">
   <link rel="stylesheet" href="quote-preview.css">
 </head>
 <body class="admin-body">
@@ -43,6 +43,7 @@
           <div class="panel-heading"><div><span class="admin-eyebrow">PROPUESTA COMERCIAL · EVENTOS</span><h2 id="packageEditorTitle">Nueva cotización de paquete</h2></div><button class="admin-button admin-button-quiet" type="button" id="closePackageEditor">Cerrar</button></div>
           <form id="packageForm" class="admin-form">
             <input type="hidden" name="requestId"><input type="hidden" name="quoteId">
+            <div class="package-total-sticky" aria-live="polite"><span>Total estimado</span><strong id="packageTotalTop">$ 0</strong></div>
             <div class="form-grid"><label>Nombre y apellido<input name="recipientName" required list="packageClientNames" autocomplete="name"></label><label>Documento<input name="customerDocument" list="packageClientDocuments" autocomplete="off"></label><label>Teléfono / WhatsApp<input name="phone" type="tel" autocomplete="tel"></label><label>Correo electrónico<input name="email" type="email" autocomplete="email"></label><label>Evento predeterminado<select name="packageEventType" required><option value="">Seleccionar evento</option><option value="event-bodas">Boda</option><option value="event-quince">Quince años</option><option value="event-sociales">Eventos sociales</option><option value="event-corporativos">Eventos corporativos</option></select></label><label>Nombre / descripción del evento<input name="eventName" placeholder="Ej. Boda de Ana y Luis"></label><label>Fecha del evento<input name="eventDate" type="date" required></label><label>Ciudad<input name="city"></label><label>Cantidad de personas<input name="guestCount" type="number" min="1" max="9999" step="1" required placeholder="Ej. 120"></label><label>Validez (días)<input name="validityDays" type="number" min="1" max="365" value="30" required></label></div>
             <div class="package-reservation form-grid" hidden><label>Reserva desde<input name="reservedFrom" type="date"></label><label>Reserva hasta<input name="reservedUntil" type="date"></label></div>
           <div class="line-heading"><div><span class="admin-eyebrow">SERVICIOS DEL PAQUETE</span><h3>Detalle del evento</h3></div><button class="admin-button admin-button-outline" id="addPackageLine" type="button">+ Agregar servicio</button></div><p class="package-hint">Elige cobro por persona (se multiplica por los asistentes) o por producto e indica cuántas unidades se incluyen.</p>
@@ -51,8 +52,8 @@
             <div class="form-grid"><label>Descuento (%)<input name="discountPercent" type="number" min="0" max="100" step="0.01" value="0"></label><label>Forma de pago<input name="paymentMethod" placeholder="Ej. Transferencia"></label><label>Anticipo mínimo (%)<input name="deposit" type="number" min="50" max="100" step="1" value="50" required></label><label>Impuestos<select name="taxType"><option value="">Sin impuestos</option><option value="iva_5">IVA 5%</option><option value="iva_19">IVA 19%</option><option value="consumo_8">Impuesto al consumo 8%</option></select></label></div>
             <div class="quote-total"><span>Total</span><strong id="packageTotal">$ 0</strong></div>
             <section class="attachment-manager package-attachment-manager" id="packageAttachmentManager" aria-labelledby="packageAttachmentTitle">
-              <div><h2 id="packageAttachmentTitle">Imágenes de referencia</h2><p id="packageAttachmentHint">Guarda la cotización para habilitar los anexos. JPG, PNG o WebP; máximo 5 MB por imagen.</p></div>
-              <label class="admin-button admin-button-outline upload-attachment">Agregar imágenes<input type="file" id="packageAttachmentInput" accept="image/jpeg,image/png,image/webp" multiple></label>
+              <div><h2 id="packageAttachmentTitle">Imágenes de referencia</h2><p id="packageAttachmentHint">Las fotografías se agregan desde cada servicio.</p></div>
+              <input type="file" id="packageAttachmentInput" hidden>
               <div id="packageAttachmentList" class="attachment-list"></div>
             </section>
             <div class="form-grid package-form-actions"><button class="admin-button admin-button-primary" type="submit" id="savePackageQuote">Guardar cotización</button><button class="admin-button admin-button-outline" type="button" id="packageViewButton" hidden>Ver cotización</button><button class="admin-button admin-button-outline" type="button" id="packageWhatsAppButton" hidden>Abrir WhatsApp</button><button class="admin-button admin-button-primary" type="button" id="packageSaleButton" hidden>Generar documento de venta</button></div><p class="admin-feedback" id="packageFeedback" role="status" aria-live="polite"></p>
@@ -150,6 +151,6 @@
   <script src="config.js"></script>
   <script src="catalogo.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" integrity="sha512-GsLlZN/3F2ErC5ifS5QtgpiJtWd43JWSuIgh7mbzZ8zBps+dvLusV+eNQATqgA/HdeKFVgA5v3S/cIrLF7QnIg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script src="admin.js?v=20261217-amount-format"></script>
+  <script src="admin.js?v=20261217-package-editor"></script>
 </body>
 </html>
